@@ -1,5 +1,9 @@
 # Timing the complete CLI
 
+See [five open-source .NET suites](real) for the Droplet 0.2.0 comparison, per-line and per-branch checks, and reproduction commands.
+
+## Original Droplet 0.1.0 benchmarks
+
 [Raw samples](results.csv) · [Harness](run.py) · [Summary](summary.py)
 
 These are elapsed times on a shared Linux x64 worker with an AMD EPYC 9V74, a four-CPU quota and 16 GiB of RAM. The build used Blood 0.0.27 with a generic CPU target, .NET SDK 8.0.428, runtime 8.0.34 and Coverlet Console 6.0.4. The measured Droplet revision was [1ccac4c](https://github.com/Hubert-Rybak/droplet/tree/1ccac4c).
@@ -32,7 +36,7 @@ The worker was noisy. Droplet's xUnit times ranged from 2.65 to 5.02 seconds and
 
 ## Reproduce
 
-From the repository root with the [build prerequisites](../README.md#build-from-source) and Python 3.10+ installed, run the following in a fresh checkout.
+Use [revision 460e0d3](https://github.com/Hubert-Rybak/droplet/tree/460e0d3) for the original one-test fixture, benchmark scripts and measured CLI source. From its repository root with the [build prerequisites](../README.md#build-from-source) and Python 3.10+ installed, run the following.
 
 ```bash
 ./build.sh

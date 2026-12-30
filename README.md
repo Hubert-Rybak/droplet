@@ -21,7 +21,7 @@
 
 Droplet instruments a private copy of your build output. Two jobs can measure the same binaries at once, and a killed job leaves the originals untouched.
 
-> **Early release** · Linux x64 with glibc and .NET 8. Use unsigned IL assemblies with matching portable or embedded PDBs. See [coverage semantics](#what-counts-as-covered) before moving an existing gate.
+> **Early release** · Linux x64 with glibc and .NET 8. Use IL assemblies with matching portable or embedded PDBs. See [coverage semantics](#what-counts-as-covered) before moving an existing gate.
 
 <details>
 <summary>Watch the 40-second demo here without sound</summary>
@@ -55,7 +55,7 @@ droplet tests/Suite/bin/Release/net8.0/Suite.dll --include Ledger.dll --show-mis
 Ledger.dll  tests/Ledger/Quote.cs
   missed lines: 8, 12
   branches at: 7 (1/2 taken)
-droplet   lines 2/4 (50.0%)   branches 1/2 (50.0%)   coverage.cobertura.xml
+droplet   lines 2/4 (50%)   branches 1/2 (50%)   coverage.cobertura.xml
 ```
 
 The test calls [`Quote.Price(4)`](tests/Ledger/Quote.cs#L5-L12). It covers the normal return and misses the exception for a negative count. The other missed line belongs to an unused method.
@@ -107,10 +107,44 @@ Remove `negative` to see the branch gate fail with exit status 3. Add it back to
 | `--output PATH` | Write Cobertura XML. Defaults to `coverage.cobertura.xml`. |
 | `--source-root PATH` | Strip a PDB document prefix. Defaults to the current directory. Use `/_/` for builds mapped there. |
 | `--min-line N`, `--min-branch N` | Minimum integer percentages from 0 to 100 across all selected modules. |
+| `--branch-mode MODE` | Use `coverlet` (default) for destination hits or `edge` for direct path probes. |
+| `--branch-report PATH` | Also save JSON with one record per reported outcome. Use a separate output path. |
 | `--show-missing` | Print missed line ranges and incomplete branch counts by file. |
 | `--help`, `--version` | Show usage or the installed version. |
 
 ## Benchmarks
+
+### Five open-source .NET test suites
+
+Droplet 0.2.0 and Coverlet Console 6.0.4 agreed on **12,190 executable lines and 13,387 branch outcomes** across 345 source files. The audit compared individual hits and misses, including each branch’s original IL offsets and path. VSTest reported 5,580 passes and five skips in each configuration.
+
+| Project | Passed | Lines | Branches | Plain | Droplet | Coverlet | Time vs Coverlet |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 957 | 167/408 | 230/246 | 3.98 s | 4.21 s | 5.01 s | -15.8% |
+| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 927 | 3,812/4,062 | 5,504/7,705 | 10.47 s | 12.34 s | 13.87 s | -11.0% |
+| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/9e8073d8b502fbc91697d3cdb25b97a23d71a6c4) | 2,364 | 2,472/3,286 | 2,334/2,838 | 9.55 s | 11.02 s | 14.63 s | -24.7% |
+| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 1,177 | 3,600/3,811 | 2,049/2,234 | 8.99 s | 11.70 s | 12.32 s | -5.0% |
+| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 155 | 560/623 | 274/364 | 28.06 s | 28.50 s | 28.83 s | -1.1% |
+
+Line and branch counts show covered / total for **both** collectors. Times are medians of 12 runs on a shared Linux x64 worker with .NET 8.0.34. Plain runs use `dotnet vstest` without coverage. A negative change means Droplet took less wall time. Every timed report was checked for matching totals, source-line hits and per-line branch counts.
+
+Droplet took less time in 11 of 12 MoreLINQ rounds and 9 of 12 rounds each on GuardClauses and FluentValidation. **AutoMapper and MediatR had no clear winner.** Despite the lower medians, Droplet finished sooner in only 4 of 12 AutoMapper rounds and 6 of 12 MediatR rounds.
+
+Both collectors wrote Cobertura XML. Coverlet used `--single-hit` to match Droplet’s binary hits. The suites ran unfiltered. MediatR ran serially to isolate shared test settings. AutoMapper needed a Linux build-script fix to locate its API reference DLL.
+
+[Reproduce the comparison](benchmarks/real) · [Raw timings](benchmarks/real/results.csv) · [Coverage audit](benchmarks/real/audit.json) · [Pinned revisions](benchmarks/real/projects.json)
+
+<details>
+<summary>See all 180 timings and the spread across runs</summary>
+
+![Elapsed time by project and tool, with one dot per run and a vertical marker for the median](benchmarks/real/timings.svg)
+
+[Interquartile ranges and paired comparisons](benchmarks/real#variation-between-runs)
+
+</details>
+
+<details>
+<summary>Original startup and synthetic benchmarks · Droplet 0.1.0</summary>
 
 Median wall time across nine measured runs per tool. Both collectors wrote Cobertura reports and matched the expected line and branch totals on every run.
 
@@ -125,20 +159,28 @@ Measured on a shared Linux x64 worker with .NET 8.0.34 and Coverlet Console 6.0.
 
 [Methodology and reproduction](benchmarks/README.md) · [Raw timings](benchmarks/results.csv) · [Harness](benchmarks/run.py)
 
+</details>
+
 ## What counts as covered?
 
-- **Lines.** Each visible portable PDB sequence point contributes its inclusive line range. Overlapping ranges count once per assembly, document and line. If any covering point runs, the line gets one hit.
-- **Branches.** Each conditional IL jump gets a taken and a fall-through probe. A switch gets a probe for each table slot plus the default path. Several outcomes can share a destination. Droplet tracks each separately.
+- **Lines.** Each visible PDB sequence point contributes its inclusive line range. Overlapping ranges count once per assembly, document and line. A strictly nested statement has its own hit, so evaluating a switch expression leaves unselected arms uncovered.
+- **Branches.** A conditional jump has two outcomes. A switch has one per table slot plus the default. By default, Droplet follows Coverlet’s destination-based accounting. If several paths reach one instruction, reaching it credits each of them. Use `--branch-mode edge` to count only the paths actually taken. This can change the denominator and the result of a CI gate.
 - **Gates.** Counts are compared before rounding. A module set with no branches satisfies the branch gate. A successful command with no line hits returns a tool error to catch runs that bypassed the staged binaries.
 - **Exclusions.** Droplet recognizes `ExcludeFromCodeCoverage` on assemblies, types, methods and properties. Explicitly selecting an excluded assembly is an error.
+
+For example, consider `(text ?? fallback ?? "").Length`. With a non-null `text`, both jumps share the destination that reads `Length`. The [regression test](tests/Decisions/Prices.cs#L8) records **2/4** outcomes in the default mode and **1/4** in edge mode.
+
+Use `--branch-report branches.json` to inspect `module`, `file`, `line`, `ordinal`, `offset`, `target`, `path`, `hit` and `listed`. Offsets refer to the original IL within a method. When generated methods share a line, Coverlet can count a branch in the total without listing it on that XML line. These outcomes have `listed: false` and still contribute to the branch gate.
 
 The [Blood CLI](main.blood) manages the run, [reads the probe map](map.blood), [aggregates hits and emits XML](coverage.blood). A [C# adapter](adapter/Program.cs) uses [Mono.Cecil](https://github.com/jbevain/cecil) to rewrite IL. Each probe stores a single byte in a shared memory-mapped file. Parallel processes write the same value, so there is no per-hit lock or shutdown merge.
 
 ### Limits
 
-This version targets C# on .NET 8. It reports binary hits and groups Cobertura classes by source document. It does not report method coverage, execution frequency or branch destinations. Optimized code and compiler-generated state machines can produce different totals from Coverlet. Droplet skips common async dispatch, await readiness and filter prologue branches. An IL branch without a visible location uses the preceding visible point or, at method entry, the first visible point.
+This version targets C# on .NET 8. It reports binary hits and groups Cobertura classes by source document. It omits method coverage and execution frequency. The comparison above covers the listed builds. Other compiler versions, languages, generated code and exclusion patterns can change results. Check your own gates before switching.
 
-Use a dedicated build directory. Droplet copies the directory tree, rejects symlinks, and needs writable temporary storage and Linux `/proc`. Strong-named, ReadyToRun, Native AOT, single-file and mixed-mode targets are outside the supported scope. Tests that depend on the original assembly location may need adjustment. Run only trusted builds and commands.
+Strong-named inputs work on .NET 8 CoreCLR. Droplet keeps the assembly identity and clears the signature flag only in the temporary copy. It does not re-sign instrumented assemblies. Tests that validate signatures or depend on the original assembly location may need adjustment.
+
+Use a dedicated build directory. Droplet copies the directory tree, rejects symlinks, and needs writable temporary storage and Linux `/proc`. ReadyToRun, Native AOT, single-file and mixed-mode targets are outside the supported scope. Run only trusted builds and commands.
 
 ## Build from source
 

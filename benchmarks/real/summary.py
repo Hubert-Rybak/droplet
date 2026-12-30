@@ -41,8 +41,8 @@ def main():
     check_equal("sample count", len(projects) * rounds * len(TOOLS), len(samples))
     rows = iter(samples)
     if args.spread:
-        print("| Project | Plain IQR | Droplet IQR | Coverlet IQR | Rounds with lower Droplet time |")
-        print("| --- | ---: | ---: | ---: | ---: |")
+        print("| Project | Plain IQR | Droplet IQR | Coverlet IQR | Paired change | Droplet quicker |")
+        print("| --- | ---: | ---: | ---: | ---: | ---: |")
     else:
         print("| Project | Passed | Lines | Branches | Plain | Droplet | Coverlet | Time vs Coverlet |")
         print("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
@@ -61,9 +61,10 @@ def main():
                     raise ValueError(f"Bad time in {row}")
                 times[tool].append(seconds)
         if args.spread:
-            wins = sum(d < c for d, c in zip(times["droplet"], times["coverlet"]))
+            changes = [d / c - 1 for d, c in zip(times["droplet"], times["coverlet"])]
+            wins = sum(delta < 0 for delta in changes)
             print(f"| {project} | " + " | ".join(spread(times[t]) for t in TOOLS)
-                  + f" | {wins}/{rounds} |")
+                  + f" | {median(changes):+.1%} | {wins}/{rounds} |")
         else:
             plain, droplet, coverlet = (median(times[t]) for t in TOOLS)
             print(f"| {project} | {result['passed']:,} | {ratio(result['lines'])} | "
