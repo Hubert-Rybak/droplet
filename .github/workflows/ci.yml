@@ -1,0 +1,44 @@
+name: CI
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Install Blood 0.0.27
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/anomalyco/blood/releases/download/v0.0.27/blood-0.0.27-linux-x86_64.tar.gz -o blood.tar.gz
+          echo "cf8ed8424b7a6bf28425c3464ba9f4d4c005bd0a3c424a14df612ece0e28878a  blood.tar.gz" | sha256sum -c -
+          mkdir toolchain
+          tar -xzf blood.tar.gz -C toolchain
+          echo "$PWD/toolchain" >> "$GITHUB_PATH"
+      - name: Check and build
+        run: |
+          blood --version
+          blood check
+          blood lint
+          blood test
+          ./build.sh
+      - name: Verify instrumented Debug, Release and xUnit runs
+        run: python3 tests/integration.py
+      - name: Package the CLI
+        run: |
+          tar -C dist -czf droplet-linux-x64.tar.gz .
+          sha256sum droplet-linux-x64.tar.gz > droplet-linux-x64.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: droplet-linux-x64
+          path: droplet-linux-x64.tar.gz*
+          if-no-files-found: error
