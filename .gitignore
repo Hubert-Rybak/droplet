@@ -11,3 +11,5 @@ bin/
 obj/
 dist/
 coverage.cobertura.xml
+
+__pycache__/

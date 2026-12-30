@@ -1,6 +1,7 @@
 """End-to-end checks against real portable PDBs, embedded PDBs and VSTest."""
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import shutil
@@ -38,7 +39,16 @@ def exercise(config, work):
     report = work / "nested folder" / "report.xml"
     options = [dll, "--include", "Ledger.dll", "--output", report]
     cmd = ["--", "dotnet", "@target"]
-    output = run(*options, "--show-missing", *cmd)
+    detail = work / "branch details" / "report.json"
+    output = run(*options, "--show-missing", "--branch-report", detail, *cmd)
+    outcomes = json.loads(detail.read_text())
+    assert len(outcomes) == 2 and sum(b["hit"] for b in outcomes) == 1
+    assert {b["ordinal"] for b in outcomes} == {0, 1}
+    assert {b["path"] for b in outcomes} == {0, 1}
+    assert len({b["offset"] for b in outcomes}) == 1
+    assert len({b["target"] for b in outcomes}) == 2
+    assert all(b["module"] == "Ledger.dll" and b["file"] == "tests/Ledger/Quote.cs"
+               and b["line"] == 7 and b["listed"] for b in outcomes)
     assert "missed lines: 8, 12" in output and "branches at: 7 (1/2 taken)" in output
     release = config == "Release"
     assert totals(report) == ((2, 4, 1, 2) if release else (4, 6, 1, 2))
@@ -53,8 +63,17 @@ def exercise(config, work):
     assert totals(report)[2:] == (1, 2)
     run(*options, "--min-branch", "100", *cmd, "negative")
     assert totals(report) == ((3, 4, 2, 2) if release else (5, 6, 2, 2))
-    run(*options, "--include", "Flow.dll", *cmd, "flow")
+    run(*options, "--include", "Flow.dll", "--branch-report", detail, *cmd, "flow")
+    # Task.Yield() has two destinations in Coverlet. Direct mode skips the
+    # compiler-generated await check and retains the seven switch outcomes.
+    assert totals(report) == ((19, 21, 10, 11) if release else (29, 31, 10, 11))
+    assert len(json.loads(detail.read_text())) == 11
+    run(*options, "--include", "Flow.dll", "--branch-mode", "edge",
+        "--branch-report", detail, *cmd, "flow")
     assert totals(report) == ((19, 21, 8, 9) if release else (29, 31, 8, 9))
+    switch = [b for b in json.loads(detail.read_text()) if b["module"] == "Flow.dll"]
+    assert sorted(b["path"] for b in switch) == list(range(7))
+    assert all(b["hit"] for b in switch)
     tree = ET.parse(report)
     assert len(tree.findall(".//package")) == 2
     assert len(tree.findall(".//class")) == 3
@@ -68,6 +87,12 @@ def exercise(config, work):
         run(*options, "--min-line", "-1", *cmd, expected=2)
         run(*options, "--min-branch", "101", *cmd, expected=2)
         run(*options, "--include", "../Ledger.dll", *cmd, expected=2)
+        run(*options, "--branch-mode", "unknown", *cmd, expected=2)
+        run(*options, "--branch-report", "", *cmd, expected=2)
+        run(*options, "--branch-report", "Ledger.dll", *cmd, expected=2)
+        run(*options, "--branch-report", report, *cmd, expected=2)
+        run(*options, "--branch-report", "nested folder/../nested folder/report.xml",
+            *cmd, cwd=work, expected=2)
 
         # Failure to publish cannot turn a failed test into a tool-specific exit status.
         blocked = work / "not-a-directory"
@@ -103,7 +128,7 @@ def exercise(config, work):
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     assert "droplet" in run("--help")
-    assert "0.1.0" in run("--version")
+    assert "0.2.0" in run("--version")
     run(expected=2)
     for config in ("Debug", "Release"):
         exercise(config, work)
@@ -111,4 +136,22 @@ with tempfile.TemporaryDirectory() as tmp:
     run("tests/Suite/bin/Release/net8.0/Suite.dll", "--include", "Ledger.dll",
         "--output", work / "suite.xml")
     assert totals(work / "suite.xml") == (2, 4, 1, 2)
+
+    # In a ?? b ?? c the final instruction is reachable from either jump.
+    # Only the first jump is taken. Both destinations count in Coverlet.
+    for mode, hits in (("coverlet", 2), ("edge", 1)):
+        report = work / f"{mode}.xml"
+        detail = work / f"{mode}.json"
+        run("tests/Suite/bin/Release/net8.0/Suite.dll", "--include", "Decisions.dll",
+            "--output", report, "--branch-mode", mode, "--branch-report", detail)
+        branches = json.loads(detail.read_text())
+        # Iterator dispatch must not hide the first user condition.
+        assert sum(b["hit"] for b in branches if b["line"] == 29) == 2
+        outcomes = [b for b in branches if b["line"] == 8]
+        assert len(outcomes) == 4 and sum(b["hit"] for b in outcomes) == hits
+        assert len({b["target"] for b in outcomes}) == 3
+        # The switch ran, but the unselected arms must remain uncovered.
+        lines = {int(x.get("number")): int(x.get("hits"))
+                 for x in ET.parse(report).findall(".//line")}
+        assert [lines[n] for n in (12, 13, 14, 15)] == [0, 0, 1, 0]
 print("Droplet integration checks passed")

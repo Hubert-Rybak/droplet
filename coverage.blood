@@ -11,6 +11,11 @@ priv struct Probe {
     start: u64,
     end: u64,
     edge: bool,
+    offset: u64 = 0,
+    target: u64 = 0,
+    path: u64 = 0,
+    ordinal: u64 = 0,
+    listed: bool = true,
 }
 
 priv struct Manifest {
@@ -24,6 +29,9 @@ priv struct Counts {
     covered: u64 = 0,
     edges: u64 = 0,
     taken: u64 = 0,
+    inner_end: u64 = 0,
+    listed: u64 = 0,
+    listed_hits: u64 = 0,
 }
 
 priv struct Report {
@@ -38,8 +46,12 @@ priv fn passes(c: Counts, line: u64, branch: u64) -> bool {
 
 priv fn percentage(hit: u64, all: u64) -> str {
     if all == 0 { return "n/a" }
-    let n = 1000 * hit / all
-    "${n / 10}.${n % 10}%"
+    let n = 10000 * hit / all
+    let tail = n % 100
+    if tail == 0 { return "${n / 100}%" }
+    if tail % 10 == 0 { return "${n / 100}.${tail / 10}%" }
+    if tail < 10 { return "${n / 100}.0$tail%" }
+    "${n / 100}.$tail%"
 }
 
 priv fn summary(c: Counts) -> str {
@@ -48,7 +60,7 @@ priv fn summary(c: Counts) -> str {
 
 priv fn rate(hit: u64, all: u64) -> str {
     if hit == all { return "1" }
-    let fraction = "${1000000 + hit * 1000000 / all}"
+    let fraction = "${10000 + hit * 10000 / all}"
     "0.${fraction[1..fraction.len()]}"
 }
 
@@ -111,11 +123,11 @@ priv fn emit_file(mut xml: str, doc: Document, rows: Map<u64, Counts>, mut gaps:
         let row = rows.lookup(n) ?? Counts {}
         merge(mut c, row)
         lines.push("            <line number=\"$n\" hits=\"${row.covered}\"")
-        if row.edges == 0 {
+        if row.listed == 0 {
             lines.push(" branch=\"false\"/>\n")
         } else {
-            let percent = row.taken * 100 / row.edges
-            lines.push(" branch=\"true\" condition-coverage=\"$percent% (${row.taken}/${row.edges})\"/>\n")
+            let percent = percentage(row.listed_hits, row.listed)
+            lines.push(" branch=\"true\" condition-coverage=\"$percent (${row.listed_hits}/${row.listed})\"/>\n")
         }
     }
     let path = escape(doc.path)
@@ -127,14 +139,26 @@ priv fn emit_file(mut xml: str, doc: Document, rows: Map<u64, Counts>, mut gaps:
 }
 
 // Each (module, document, line) counts once. Sequence point spans are inclusive.
-// A line with multiple points is covered if any runs. Edge identities stay distinct.
+// Process later starts first, breaking ties by later ends. At a given line
+// an earlier span in this ordering can only have a *smaller* end if it is
+// strictly inside this one. This prevents a hit on an outer switch expression
+// from covering its untaken arms. Equal and crossing spans still union hits.
 priv fn summarize(data: Manifest, hits: Vec<u8>, show: bool = false) -> Report fails { Problem } {
     if hits.len() != data.probes.len() {
         fail Problem { message: "probe count and hit file disagree" }
     }
     let tables: Vec<Map<u64, Counts>> = []
     for _ in data.files { tables.push(Map.new()) }
-    for i in 0..hits.len() {
+    let order: Vec<u64> = Vec.with_capacity(hits.len())
+    for i in 0..hits.len() { order.push(i) }
+    order.sort_by { i, j =>
+        let a = data.probes[i]
+        let b = data.probes[j]
+        if a.start > b.start || (a.start == b.start && a.end > b.end) { Ordering.Less }
+        else if a.start == b.start && a.end == b.end { Ordering.Equal }
+        else { Ordering.Greater }
+    }
+    for i in order {
         let p = data.probes[i]
         if p.file >= tables.len() || p.start == 0 || p.end < p.start || p.end > 16777215 || hits[i] > 1 {
             fail Problem { message: "invalid probe $i" }
@@ -146,8 +170,13 @@ priv fn summarize(data: Manifest, hits: Vec<u8>, show: bool = false) -> Report f
             if p.edge {
                 row.edges += 1
                 row.taken += bit
-            } else if bit == 1 {
-                row.covered = 1
+                if p.listed {
+                    row.listed += 1
+                    row.listed_hits += bit
+                }
+            } else if row.inner_end == 0 || p.end <= row.inner_end {
+                row.inner_end = p.end
+                if bit == 1 { row.covered = 1 }
             }
             tables[p.file].insert(n, row)
         }
@@ -172,7 +201,7 @@ priv fn summarize(data: Manifest, hits: Vec<u8>, show: bool = false) -> Report f
         classes.push("      </classes>\n    </package>\n")
     }
     let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-    xml.push("<coverage version=\"droplet-0.1.0\" timestamp=\"0\" ${rates(total)}")
+    xml.push("<coverage version=\"droplet-0.2.0\" timestamp=\"0\" ${rates(total)}")
     xml.push(" lines-covered=\"${total.covered}\" lines-valid=\"${total.lines}\"")
     xml.push(" branches-covered=\"${total.taken}\" branches-valid=\"${total.edges}\">\n")
     xml.push("  <sources><source>.</source></sources>\n  <packages>\n")
@@ -185,7 +214,7 @@ test "gates use exact counts, including the no-branch case" {
     let c = Counts { lines: 3, covered: 2 }
     assert passes(c, 66, 100)
     assert !passes(c, 67, 0)
-    assert rate(2, 3) == "0.666666"
+    assert rate(2, 3) == "0.6666"
     assert rate(0, 0) == "1"
 }
 
@@ -216,4 +245,65 @@ test "missing ranges preserve holes between executable lines" {
     let text = ""
     describe_gaps(mut text, Document { module: "A", path: "B.cs" }, [1, 2, 4, 5], rows)
     assert text == "A  B.cs\n  missed lines: 1-2, 4\n  branches at: 5 (1/2 taken)\n"
+}
+
+// Export branch identities when requested. Keep the extra allocations out
+// of the default Cobertura path. Positions are relative to the original IL.
+@derive(std.Json)
+priv struct BranchHit {
+    module: str,
+    file: str,
+    line: u64,
+    ordinal: u64,
+    offset: u64,
+    target: u64,
+    path: u64,
+    hit: bool,
+    listed: bool,
+}
+
+priv fn branch_json(data: Manifest, hits: Vec<u8>) -> str {
+    let rows: Vec<BranchHit> = []
+    for i in 0..data.probes.len() {
+        let p = data.probes[i]
+        if !p.edge { continue }
+        rows.push(BranchHit {
+            module: data.files[p.file].module.clone(), file: data.files[p.file].path.clone(),
+            line: p.start, ordinal: p.ordinal, offset: p.offset, target: p.target,
+            path: p.path, hit: hits[i] == 1, listed: p.listed,
+        })
+    }
+    std.json.encode(rows)
+}
+
+test "only strict inner spans override their containing expressions" {
+    let data = Manifest {
+        files: [Document { module: "A", path: "Switch.cs" }],
+        probes: [
+            Probe { file: 0, start: 5, end: 9, edge: false },
+            Probe { file: 0, start: 6, end: 7, edge: false },
+            Probe { file: 0, start: 5, end: 6, edge: false },
+            Probe { file: 0, start: 8, end: 9, edge: false },
+        ],
+    }
+    let report = summarize(data, [1, 0, 0, 0], true)?
+    assert report.total.lines == 5 && report.total.covered == 3
+    assert report.missing.contains("missed lines: 6-7")
+}
+
+test "branches owned by another method still count in the gate and JSON" {
+    let data = Manifest {
+        files: [Document { module: "A", path: "Lambda.cs" }],
+        probes: [
+            Probe { file: 0, start: 3, end: 3, edge: false },
+            Probe { file: 0, start: 3, end: 3, edge: true, listed: false },
+            Probe { file: 0, start: 3, end: 3, edge: true, listed: false },
+        ],
+    }
+    let report = summarize(data, [1, 0, 1], true)?
+    assert !report.xml.contains("condition-coverage")
+    assert report.total.taken == 1 && report.total.edges == 2
+    assert !passes(report.total, 100, 51)
+    assert report.missing.contains("3 (1/2 taken)")
+    assert branch_json(data, [1, 0, 1]).contains("\"listed\":false")
 }

@@ -1,0 +1,42 @@
+[
+  {
+    "repo": "ardalis/GuardClauses",
+    "tag": "v5.0",
+    "commit": "ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5",
+    "project": "test/GuardClauses.UnitTests",
+    "suite": "GuardClauses.UnitTests",
+    "module": "Ardalis.GuardClauses"
+  },
+  {
+    "repo": "FluentValidation/FluentValidation",
+    "tag": "11.11.0",
+    "commit": "c8c6400fa2f467d65669b78804613d44066c1c33",
+    "project": "src/FluentValidation.Tests",
+    "suite": "FluentValidation.Tests",
+    "module": "FluentValidation"
+  },
+  {
+    "repo": "morelinq/MoreLINQ",
+    "tag": "v4.2.0",
+    "commit": "9e8073d8b502fbc91697d3cdb25b97a23d71a6c4",
+    "project": "MoreLinq.Test",
+    "suite": "MoreLinq.Test",
+    "module": "MoreLinq"
+  },
+  {
+    "repo": "AutoMapper/AutoMapper",
+    "tag": "v13.0.1",
+    "commit": "f13753466880413af7e4b2f642240ee06514544a",
+    "project": "src/UnitTests",
+    "suite": "AutoMapper.UnitTests",
+    "module": "AutoMapper"
+  },
+  {
+    "repo": "jbogard/MediatR",
+    "tag": "v12.4.1",
+    "commit": "fb309026775ef953a64fb5339d074426c1ad2c37",
+    "project": "test/MediatR.Tests",
+    "suite": "MediatR.Tests",
+    "module": "MediatR"
+  }
+]

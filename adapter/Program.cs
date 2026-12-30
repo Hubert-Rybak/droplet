@@ -19,7 +19,13 @@ try
     using var resolver = new DefaultAssemblyResolver();
     resolver.AddSearchDirectory(stage);
     resolver.AddSearchDirectory(Path.GetDirectoryName(typeof(object).Assembly.Location));
-    foreach (var name in args.Skip(2).Distinct(StringComparer.Ordinal))
+    bool direct = args[2] switch
+    {
+        "edge" => true,
+        "coverlet" => false,
+        _ => throw new ArgumentException("Expected branch mode coverlet or edge")
+    };
+    foreach (var name in args.Skip(3).Distinct(StringComparer.Ordinal))
     {
         if (Path.GetFileName(name) != name || !name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"Expected a DLL filename, got {name}");
@@ -27,12 +33,16 @@ try
         using var module = ModuleDefinition.ReadModule(path, new ReaderParameters {
             ReadSymbols = true, InMemory = true, AssemblyResolver = resolver
         });
-        if (!module.Attributes.HasFlag(ModuleAttributes.ILOnly) ||
-            module.Attributes.HasFlag(ModuleAttributes.StrongNameSigned))
-            throw new NotSupportedException($"Expected unsigned IL-only assembly: {name}");
+        if (!module.Attributes.HasFlag(ModuleAttributes.ILOnly))
+            throw new NotSupportedException($"Expected an IL-only assembly: {name}");
+        // CoreCLR binds by identity without verifying strong-name signatures.
+        // Retain the public key for references and InternalsVisibleTo. Changing
+        // IL invalidates the signature, so mark only this disposable copy unsigned.
+        module.Attributes &= ~ModuleAttributes.StrongNameSigned;
         if (Excluded(module) || Excluded(module.Assembly))
             throw new InvalidOperationException($"{name} excludes coverage");
 
+        var destinations = new Dictionary<(int, int, int), int>();
         var first = probes.Count;
         var field = InstallBuffer(module, hits);
         var documents = new Dictionary<string, int>();
@@ -55,16 +65,22 @@ try
                 "System.Runtime.CompilerServices.IteratorStateMachineAttribute" or
                 "System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute")
             .Select(a => ((TypeReference)a.ConstructorArguments[0].Value).FullName).ToHashSet();
+        var plans = new List<MethodPlan>();
         foreach (var type in module.GetTypes())
         {
             if (excludedMachines.Contains(type.FullName) || SkipType(type)) continue;
-            foreach (var method in type.Methods)
+            foreach (var method in type.Methods.OrderBy(m => m.IsConstructor))
             {
                 if (!method.HasBody || !method.DebugInformation.HasSequencePoints || Excluded(method)) continue;
                 if (type.Properties.Any(p => (p.GetMethod == method || p.SetMethod == method) && Excluded(p))) continue;
-                Rewrite(method, field, probes, FileId);
+                if (method.IsConstructor && Branches.Generated(method)) continue;
+                method.Body.SimplifyMacros();
+                plans.Add(new MethodPlan(method, Branches.Find(method, direct)));
             }
         }
+        var projection = new Projection(plans, direct);
+        foreach (var plan in plans)
+            Rewrite(plan, field, probes, FileId, direct, destinations, projection);
         if (first == probes.Count) throw new InvalidDataException($"No visible sequence points in {name}");
         var embedded = module.SymbolReader is EmbeddedPortablePdbReader;
         module.Write(path, new WriterParameters {
@@ -73,9 +89,9 @@ try
         });
     }
     using (var stream = File.Create(hits)) stream.SetLength(probes.Count);
-    // DRP1 is little-endian. The hit byte index is the probe ordinal.
+    // DRP2 is little-endian. The hit byte index is the probe ordinal.
     using var map = new BinaryWriter(File.Create(Path.Combine(root, "map")));
-    map.Write("DRP1"u8);
+    map.Write("DRP2"u8);
     map.Write(files.Count);
     foreach (var file in files)
     {
@@ -91,7 +107,15 @@ try
         map.Write(p.file);
         map.Write(p.start);
         map.Write(p.end);
-        map.Write(p.edge);
+        map.Write(p.offset >= 0);
+        if (p.offset >= 0)
+        {
+            map.Write(p.offset);
+            map.Write(p.target);
+            map.Write(p.path);
+            map.Write(p.ordinal);
+            map.Write(p.listed);
+        }
     }
     return 0;
 }
@@ -155,35 +179,57 @@ static FieldDefinition InstallBuffer(ModuleDefinition m, string path)
     return ptr;
 }
 
-static void Rewrite(MethodDefinition method, FieldDefinition field, List<Point> probes, Func<string, int> fileId)
+static void Rewrite(MethodPlan plan, FieldDefinition field, List<Point> probes, Func<string, int> fileId,
+    bool direct, Dictionary<(int File, int Line, int Ordinal), int> destinations, Projection projection)
 {
+    var method = plan.Method;
     var body = method.Body;
     var il = body.GetILProcessor();
     var original = body.Instructions.ToArray();
     var points = method.DebugInformation.GetSequencePointMapping();
     var heads = new Dictionary<Instruction, Instruction>();
     Instruction Head(Instruction i) => heads.GetValueOrDefault(i, i);
-    Instruction Probe(Instruction before, SequencePoint p, bool edge)
+    Instruction Probe(Instruction before, SequencePoint p, Outcome? branch)
     {
+        int file = fileId(p.Document.Url);
+        int id = probes.Count;
+        if (branch != null && !direct)
+        {
+            var key = (file, p.StartLine, branch.Ordinal);
+            if (!destinations.TryAdd(key, id)) id = destinations[key];
+        }
+        if (id == probes.Count)
+            probes.Add(new(file, p.StartLine, branch == null ? p.EndLine : p.StartLine,
+                branch?.Origin.Offset ?? -1, branch?.Destination.Offset ?? 0,
+                branch?.Path ?? 0, branch?.Ordinal ?? 0,
+                branch == null || projection.Listed(method, p)));
         var start = il.Create(Ldsfld, field);
         il.InsertBefore(before, start);
-        il.InsertBefore(before, il.Create(Ldc_I4, probes.Count));
+        il.InsertBefore(before, il.Create(Ldc_I4, id));
         il.InsertBefore(before, il.Create(Add));
         il.InsertBefore(before, il.Create(Ldc_I4_1));
         il.InsertBefore(before, il.Create(Stind_I1));
-        probes.Add(new(fileId(p.Document.Url), p.StartLine, edge ? p.StartLine : p.EndLine, edge));
         return start;
     }
 
-    body.SimplifyMacros();
+    // Resolve every destination before editing any instruction or exception
+    // boundary. A jump to a line must execute all its destination probes too.
+    var outcomes = plan.Outcomes;
+    var byTarget = direct || outcomes.Count == 0 ? null :
+        outcomes.Where(b => projection.Include(method, b.Location)).ToLookup(b => b.Destination);
     foreach (var i in original)
     {
-        if (!points.TryGetValue(i, out var p) || p.IsHidden) continue;
-        if (i.Previous?.OpCode.OpCodeType == OpCodeType.Prefix)
-            throw new InvalidDataException($"Sequence point splits an IL prefix in {method.FullName}");
-        heads.Add(i, Probe(i, p, false));
+        if (points.TryGetValue(i, out var p) && !p.IsHidden && projection.Include(method, p))
+        {
+            if (i.Previous?.OpCode.OpCodeType == OpCodeType.Prefix)
+                throw new InvalidDataException($"Sequence point splits an IL prefix in {method.FullName}");
+            heads.Add(i, Probe(i, p, null));
+        }
+        if (byTarget != null)
+            foreach (var b in byTarget[i])
+                heads.TryAdd(i, Probe(i, b.Location, b));
     }
-    // Move incoming jumps and both ends of protected ranges together with their instruction.
+
     foreach (var h in body.ExceptionHandlers)
     {
         h.TryStart = Head(h.TryStart);
@@ -192,50 +238,30 @@ static void Rewrite(MethodDefinition method, FieldDefinition field, List<Point> 
         if (h.HandlerEnd != null) h.HandlerEnd = Head(h.HandlerEnd);
         if (h.FilterStart != null) h.FilterStart = Head(h.FilterStart);
     }
-    // A Release switch can start in a hidden prologue. Attach its outcomes to
-    // the first visible point when no previous one exists. Don't count dispatch
-    // into async/iterator states, await readiness or filter type checks.
-    var firstVisible = method.DebugInformation.SequencePoints.FirstOrDefault(p => !p.IsHidden);
-    var machine = method.Name == "MoveNext" && method.DeclaringType.Interfaces.Any(i =>
-        i.InterfaceType.FullName is "System.Runtime.CompilerServices.IAsyncStateMachine" or
-            "System.Collections.IEnumerator");
-    SequencePoint? current = null;
-    bool hidden = false;
-    bool filterPrologue = false;
-    var filters = body.ExceptionHandlers.Where(h => h.FilterStart != null).Select(h => h.FilterStart).ToHashSet();
     foreach (var i in original)
     {
-        if (filters.Contains(i)) filterPrologue = true;
-        if (points.TryGetValue(i, out var point))
-        {
-            hidden = point.IsHidden;
-            if (!hidden)
-            {
-                current = point;
-                filterPrologue = false;
-            }
-        }
         if (i.Operand is Instruction dest) i.Operand = Head(dest);
         if (i.Operand is Instruction[] targets) i.Operand = targets.Select(Head).ToArray();
-        if (i.OpCode.FlowControl != FlowControl.Cond_Branch || filterPrologue) continue;
-        if (machine && (current == null || (hidden && i.Previous?.Operand is MethodReference { Name: "get_IsCompleted" })))
-            continue;
-        var location = current ?? firstVisible;
-        if (location == null) continue;
-
-        // Private landing pads distinguish edges even when several share a destination.
-        var next = i.Next;
-        Instruction Pad(Instruction target)
+    }
+    if (direct)
+    {
+        foreach (var group in outcomes.GroupBy(b => b.Origin))
         {
-            var pad = Probe(next, location, true);
-            il.InsertBefore(next, il.Create(Br, target));
-            return pad;
+            var i = group.Key;
+            var next = i.Next;
+            // Each path gets a private landing pad even when destinations coincide.
+            foreach (var b in group)
+            {
+                var pad = Probe(next, b.Location, b);
+                il.InsertBefore(next, il.Create(Br, Head(b.Destination)));
+                if (b.Path == 0) continue;
+                if (i.Operand is Instruction[] targets) targets[b.Path - 1] = pad;
+                else i.Operand = pad;
+            }
         }
-        Pad(next);
-        i.Operand = i.Operand is Instruction[] arms ? arms.Select(Pad).ToArray() : Pad((Instruction)i.Operand);
     }
     body.OptimizeMacros();
 }
 
 record DocumentInfo(string module, string path);
-readonly record struct Point(int file, int start, int end, bool edge);
+readonly record struct Point(int file, int start, int end, int offset, int target, int path, int ordinal, bool listed);

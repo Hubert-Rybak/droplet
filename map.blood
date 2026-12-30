@@ -1,7 +1,9 @@
 namespace droplet
 
-// DRP1: magic, u32 document count, pairs of length-prefixed UTF-8 strings,
-// then fixed-size (file, first line, last line, edge) records in hit order.
+// DRP2: magic, u32 document count, pairs of length-prefixed UTF-8 strings,
+// then (file, first line, last line, edge) in hit order. An edge carries
+// its original IL offsets, path index and method-local ordinal as four u32s,
+// followed by a bool indicating whether it appears on the XML line.
 priv fn word(mut r: std.bytes.Reader) -> u64 fails { Problem } {
     let .Some(n) = r.u32_le() else { fail Problem { message: "truncated probe map" } }
     n.to_u64()
@@ -15,7 +17,7 @@ priv fn read_name(mut r: std.bytes.Reader) -> str fails { Problem, std.Malformed
 
 priv fn decode_map(data: Vec<u8>) -> Manifest fails { Problem, std.Malformed } {
     let r = std.bytes.Reader.new(data)
-    if word(mut r)? != 0x31505244 {
+    if word(mut r)? != 0x32505244 {
         fail Problem { message: "unsupported adapter version" }
     }
     let count = word(mut r)?
@@ -31,19 +33,31 @@ priv fn decode_map(data: Vec<u8>) -> Manifest fails { Problem, std.Malformed } {
         let start = word(mut r)?
         let end = word(mut r)?
         let .Some(edge) = r.bool() else { fail Problem { message: "invalid probe type" } }
-        probes.push(Probe { file, start, end, edge })
+        let p = Probe { file, start, end, edge }
+        if edge {
+            p.offset = word(mut r)?
+            p.target = word(mut r)?
+            p.path = word(mut r)?
+            p.ordinal = word(mut r)?
+            let .Some(listed) = r.bool() else { fail Problem { message: "invalid branch flag" } }
+            p.listed = listed
+        }
+        probes.push(p)
     }
     Manifest { files: move files, probes: move probes }
 }
 
 test "decode a one-document, one-probe manifest" {
     let m = decode_map([
-        68, 82, 80, 49, 1, 0, 0, 0,
+        68, 82, 80, 50, 1, 0, 0, 0,
         1, 0, 0, 0, 65, 1, 0, 0, 0, 66,
         0, 0, 0, 0, 7, 0, 0, 0, 7, 0, 0, 0, 1,
+        3, 0, 0, 0, 9, 0, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0,
     ])?
     assert m.files[0].module == "A"
     assert m.files[0].path == "B"
     assert m.probes[0].start == 7
-    assert m.probes[0].edge
+    assert m.probes[0].edge && !m.probes[0].listed
+    assert m.probes[0].offset == 3 && m.probes[0].target == 9
+    assert m.probes[0].path == 1 && m.probes[0].ordinal == 5
 }
