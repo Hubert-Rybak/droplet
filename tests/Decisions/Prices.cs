@@ -49,4 +49,7 @@ public static class Prices
             total += value;
         return total;
     }
+
+    // Both methods intentionally share a source line and branch ordinals.
+    public static int First(int x) => x > 0 ? 1 : 2; public static int Second(int x) => x > 0 ? 3 : 4;
 }

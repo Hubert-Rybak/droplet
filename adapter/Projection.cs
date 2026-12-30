@@ -1,7 +1,8 @@
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 
-internal sealed record MethodPlan(MethodDefinition Method, List<Outcome> Outcomes);
+internal sealed record MethodPlan(MethodDefinition Method,
+    IDictionary<Instruction, SequencePoint> Points, List<Outcome> Outcomes);
 
 // A source line can span multiple methods, e.g. a lambda inside an expression.
 // Coverlet assigns the line to the first method and folds some display classes

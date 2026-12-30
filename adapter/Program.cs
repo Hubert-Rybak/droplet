@@ -1,5 +1,4 @@
 using System.IO.MemoryMappedFiles;
-using System.Text;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Mono.Cecil.Rocks;
@@ -14,25 +13,32 @@ try
     CopyTree(new DirectoryInfo(Path.GetDirectoryName(target)!), stage, root);
 
     var hits = Path.Combine(root, "hits");
-    var probes = new List<Point>();
-    var files = new List<DocumentInfo>();
     using var resolver = new DefaultAssemblyResolver();
     resolver.AddSearchDirectory(stage);
-    resolver.AddSearchDirectory(Path.GetDirectoryName(typeof(object).Assembly.Location));
+    // The native adapter has no CoreCLR installation directory of its own.
+    resolver.AddSearchDirectory(args[3]);
     bool direct = args[2] switch
     {
         "edge" => true,
         "coverlet" => false,
         _ => throw new ArgumentException("Expected branch mode coverlet or edge")
     };
-    foreach (var name in args.Skip(3).Distinct(StringComparer.Ordinal))
+    var probes = new ProbeMap(direct);
+    foreach (var name in args.Skip(4).Distinct(StringComparer.Ordinal))
     {
         if (Path.GetFileName(name) != name || !name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"Expected a DLL filename, got {name}");
         var path = Path.Combine(stage, name);
         using var module = ModuleDefinition.ReadModule(path, new ReaderParameters {
-            ReadSymbols = true, InMemory = true, AssemblyResolver = resolver
+            InMemory = true, AssemblyResolver = resolver
         });
+        // Use the portable readers directly. Buffer the external PDB once so
+        // random symbol lookups do not keep seeking and refilling a file stream.
+        var embedded = module.GetDebugHeader().Entries.Any(e => e.Directory.Type == ImageDebugType.EmbeddedPortablePdb);
+        using var pdb = embedded ? null : new MemoryStream(File.ReadAllBytes(Path.ChangeExtension(path, ".pdb")), false);
+        module.ReadSymbols(embedded
+            ? new EmbeddedPortablePdbReaderProvider().GetSymbolReader(module, path)
+            : new PortablePdbReaderProvider().GetSymbolReader(module, pdb!));
         if (!module.Attributes.HasFlag(ModuleAttributes.ILOnly))
             throw new NotSupportedException($"Expected an IL-only assembly: {name}");
         // CoreCLR binds by identity without verifying strong-name signatures.
@@ -42,19 +48,8 @@ try
         if (Excluded(module) || Excluded(module.Assembly))
             throw new InvalidOperationException($"{name} excludes coverage");
 
-        var destinations = new Dictionary<(int, int, int), int>();
         var first = probes.Count;
         var field = InstallBuffer(module, hits);
-        var documents = new Dictionary<string, int>();
-        int FileId(string url)
-        {
-            if (!documents.TryGetValue(url, out var id))
-            {
-                documents.Add(url, id = files.Count);
-                files.Add(new(name, url));
-            }
-            return id;
-        }
 
         // An excluded async/iterator method runs in its generated state machine.
         var excludedMachines = module.GetTypes().SelectMany(t => t.Methods)
@@ -75,48 +70,20 @@ try
                 if (type.Properties.Any(p => (p.GetMethod == method || p.SetMethod == method) && Excluded(p))) continue;
                 if (method.IsConstructor && Branches.Generated(method)) continue;
                 method.Body.SimplifyMacros();
-                plans.Add(new MethodPlan(method, Branches.Find(method, direct)));
+                var points = method.DebugInformation.GetSequencePointMapping();
+                plans.Add(new MethodPlan(method, points, Branches.Find(method, points, direct)));
             }
         }
         var projection = new Projection(plans, direct);
         foreach (var plan in plans)
-            Rewrite(plan, field, probes, FileId, direct, destinations, projection);
+            Rewrite(plan, field, probes, name, direct, projection);
         if (first == probes.Count) throw new InvalidDataException($"No visible sequence points in {name}");
-        var embedded = module.SymbolReader is EmbeddedPortablePdbReader;
         module.Write(path, new WriterParameters {
             WriteSymbols = true,
             SymbolWriterProvider = embedded ? new EmbeddedPortablePdbWriterProvider() : new PortablePdbWriterProvider()
         });
     }
-    using (var stream = File.Create(hits)) stream.SetLength(probes.Count);
-    // DRP2 is little-endian. The hit byte index is the probe ordinal.
-    using var map = new BinaryWriter(File.Create(Path.Combine(root, "map")));
-    map.Write("DRP2"u8);
-    map.Write(files.Count);
-    foreach (var file in files)
-    {
-        foreach (var text in new[] { file.module, file.path })
-        {
-            var bytes = Encoding.UTF8.GetBytes(text);
-            map.Write(bytes.Length);
-            map.Write(bytes);
-        }
-    }
-    foreach (var p in probes)
-    {
-        map.Write(p.file);
-        map.Write(p.start);
-        map.Write(p.end);
-        map.Write(p.offset >= 0);
-        if (p.offset >= 0)
-        {
-            map.Write(p.offset);
-            map.Write(p.target);
-            map.Write(p.path);
-            map.Write(p.ordinal);
-            map.Write(p.listed);
-        }
-    }
+    probes.Write(root);
     return 0;
 }
 catch (Exception error)
@@ -179,57 +146,79 @@ static FieldDefinition InstallBuffer(ModuleDefinition m, string path)
     return ptr;
 }
 
-static void Rewrite(MethodPlan plan, FieldDefinition field, List<Point> probes, Func<string, int> fileId,
-    bool direct, Dictionary<(int File, int Line, int Ordinal), int> destinations, Projection projection)
+static void Rewrite(MethodPlan plan, FieldDefinition field, ProbeMap probes, string module,
+    bool direct, Projection projection)
 {
     var method = plan.Method;
     var body = method.Body;
     var il = body.GetILProcessor();
-    var original = body.Instructions.ToArray();
-    var points = method.DebugInformation.GetSequencePointMapping();
     var heads = new Dictionary<Instruction, Instruction>();
     Instruction Head(Instruction i) => heads.GetValueOrDefault(i, i);
-    Instruction Probe(Instruction before, SequencePoint p, Outcome? branch)
+    Instruction Emit(int slot)
     {
-        int file = fileId(p.Document.Url);
-        int id = probes.Count;
-        if (branch != null && !direct)
-        {
-            var key = (file, p.StartLine, branch.Ordinal);
-            if (!destinations.TryAdd(key, id)) id = destinations[key];
-        }
-        if (id == probes.Count)
-            probes.Add(new(file, p.StartLine, branch == null ? p.EndLine : p.StartLine,
-                branch?.Origin.Offset ?? -1, branch?.Destination.Offset ?? 0,
-                branch?.Path ?? 0, branch?.Ordinal ?? 0,
-                branch == null || projection.Listed(method, p)));
         var start = il.Create(Ldsfld, field);
-        il.InsertBefore(before, start);
-        il.InsertBefore(before, il.Create(Ldc_I4, id));
-        il.InsertBefore(before, il.Create(Add));
-        il.InsertBefore(before, il.Create(Ldc_I4_1));
-        il.InsertBefore(before, il.Create(Stind_I1));
+        il.Append(start);
+        il.Emit(Ldc_I4, slot);
+        il.Emit(Add);
+        il.Emit(Ldc_I4_1);
+        il.Emit(Stind_I1);
         return start;
     }
 
-    // Resolve every destination before editing any instruction or exception
-    // boundary. A jump to a line must execute all its destination probes too.
-    var outcomes = plan.Outcomes;
-    var byTarget = direct || outcomes.Count == 0 ? null :
-        outcomes.Where(b => projection.Include(method, b.Location)).ToLookup(b => b.Destination);
+    var groups = plan.Outcomes.Count == 0 ? null : plan.Outcomes
+        .Where(b => projection.Include(method, b.Location))
+        .ToLookup(b => direct ? b.Origin : b.Destination);
+
+    // Cecil has already resolved portable PDB offsets to instruction objects.
+    // Append each original object once to keep those references intact and
+    // avoid shifting the remaining method body for every injected instruction.
+    var original = body.Instructions.ToArray();
+    body.Instructions.Clear();
     foreach (var i in original)
     {
-        if (points.TryGetValue(i, out var p) && !p.IsHidden && projection.Include(method, p))
+        int slot = -1;
+        if (plan.Points.TryGetValue(i, out var p) && !p.IsHidden && projection.Include(method, p))
         {
             if (i.Previous?.OpCode.OpCodeType == OpCodeType.Prefix)
                 throw new InvalidDataException($"Sequence point splits an IL prefix in {method.FullName}");
-            heads.Add(i, Probe(i, p, null));
+            slot = probes.Allocate();
+            heads.Add(i, Emit(slot));
+            probes.Record(module, slot, p, null, true);
         }
-        if (byTarget != null)
-            foreach (var b in byTarget[i])
-                heads.TryAdd(i, Probe(i, b.Location, b));
+        if (!direct && groups != null)
+        {
+            // All paths to this exact instruction hit the same set of points.
+            // Never share across distinct instructions, even on the same line.
+            foreach (var b in groups[i])
+            {
+                if (slot < 0)
+                {
+                    slot = probes.Allocate();
+                    heads.Add(i, Emit(slot));
+                }
+                probes.Record(module, slot, b.Location, b, projection.Listed(method, b.Location));
+            }
+        }
+        il.Append(i);
+        if (direct && groups != null)
+        {
+            // Path 0 falls through to the first pad. Keep every other pad
+            // private, including switch entries that share a destination.
+            foreach (var b in groups[i])
+            {
+                int edge = probes.Allocate();
+                probes.Record(module, edge, b.Location, b, true);
+                var pad = Emit(edge);
+                il.Emit(Br, b.Destination);
+                if (b.Path == 0) continue;
+                if (i.Operand is Instruction[] targets) targets[b.Path - 1] = pad;
+                else i.Operand = pad;
+            }
+        }
     }
 
+    // Incoming jumps, new landing pads and exception boundaries all need
+    // the same remapping, including the exclusive ends of protected ranges.
     foreach (var h in body.ExceptionHandlers)
     {
         h.TryStart = Head(h.TryStart);
@@ -238,30 +227,11 @@ static void Rewrite(MethodPlan plan, FieldDefinition field, List<Point> probes, 
         if (h.HandlerEnd != null) h.HandlerEnd = Head(h.HandlerEnd);
         if (h.FilterStart != null) h.FilterStart = Head(h.FilterStart);
     }
-    foreach (var i in original)
+    foreach (var i in body.Instructions)
     {
         if (i.Operand is Instruction dest) i.Operand = Head(dest);
-        if (i.Operand is Instruction[] targets) i.Operand = targets.Select(Head).ToArray();
-    }
-    if (direct)
-    {
-        foreach (var group in outcomes.GroupBy(b => b.Origin))
-        {
-            var i = group.Key;
-            var next = i.Next;
-            // Each path gets a private landing pad even when destinations coincide.
-            foreach (var b in group)
-            {
-                var pad = Probe(next, b.Location, b);
-                il.InsertBefore(next, il.Create(Br, Head(b.Destination)));
-                if (b.Path == 0) continue;
-                if (i.Operand is Instruction[] targets) targets[b.Path - 1] = pad;
-                else i.Operand = pad;
-            }
-        }
+        if (i.Operand is Instruction[] targets)
+            for (int j = 0; j < targets.Length; j++) targets[j] = Head(targets[j]);
     }
     body.OptimizeMacros();
 }
-
-record DocumentInfo(string module, string path);
-readonly record struct Point(int file, int start, int end, int offset, int target, int path, int ordinal, bool listed);

@@ -1,7 +1,7 @@
 namespace droplet
 
 priv const HELP: str = """
-Droplet 0.2.0   .NET coverage for CI
+Droplet 0.3.0   .NET coverage for CI
 
   droplet TEST.dll --include PRODUCT.dll [options] [-- COMMAND @target ...]
 
@@ -13,6 +13,7 @@ Droplet 0.2.0   .NET coverage for CI
   --branch-mode MODE  coverlet (default) or edge for direct path probes
   --branch-report FILE  Also write per-outcome JSON with original IL offsets
   --show-missing      Print missed line ranges and incomplete branches
+  --timings           Show preparation, command and report times on stderr
   --help, --version
 
 Default command: dotnet vstest @target
@@ -26,6 +27,7 @@ priv struct Options {
     output: str,
     source: str,
     missing: bool = false,
+    timings: bool = false,
     mode: str = "coverlet",
     detail: str = "",
     lines: u64,
@@ -60,6 +62,10 @@ priv fn parse(args: Vec<str>) -> Options fails { Problem } {
         i += 1
         if key == "--show-missing" {
             opts.missing = true
+            continue
+        }
+        if key == "--timings" {
+            opts.timings = true
             continue
         }
         if key == "--" {
@@ -115,7 +121,25 @@ priv fn launch(program: str, move args: Vec<str>) -> u8 needs { std.sys.Process 
     }
 }
 
-priv fn run(opts: Options) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+// Ask the active dotnet host for the framework directory. The native
+// adapter needs CoreCLR metadata for references and has no runtime of its own.
+priv fn framework_dir(listing: str) -> str fails { Problem } {
+    let dir = ""
+    for line in listing.lines() {
+        let parts = line.splitn(" ", 3)
+        if parts.len() != 3 || parts[0] != "Microsoft.NETCore.App" || !parts[1].starts_with("8.0.") {
+            continue
+        }
+        let base = parts[2].trim()
+        if base.starts_with("[") && base.ends_with("]") && base.len() > 2 {
+            dir = std.path.join(base[1..base.len() - 1], parts[1])
+        }
+    }
+    if dir.is_empty() { fail Problem { message: "expected .NET 8 on PATH" } }
+    dir
+}
+
+priv fn run(opts: Options) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock }
     fails { std.sys.IoError, std.Malformed, Problem } {
     if !opts.detail.is_empty() {
         let cwd = std.sys.Fs.resolve(".")?
@@ -123,23 +147,36 @@ priv fn run(opts: Options) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Proces
             fail Problem { message: "expected a separate branch report path" }
         }
     }
+    let start = std.sys.Clock.now()
     let temp = std.r#test.TempDir.with_prefix("droplet")?
     defer temp.close_quiet()
     let root = temp.path()
     let exe = std.sys.Fs.resolve("/proc/self/exe")?
     let home = std.path.parent(exe) catch { NotFound => "." }
-    let prep: Vec<str> = ["$home/Droplet.IL.dll", root.clone(), opts.target.clone(), opts.mode.clone()]
+    let host = std.sys.command("dotnet")
+    host.args = ["--list-runtimes"]
+    let runtime = framework_dir(std.sys.Process.run_status(host)?.stdout)?
+    let prep: Vec<str> = [root.clone(), opts.target.clone(), opts.mode.clone(), move runtime]
     for name in opts.modules { prep.push(name.clone()) }
-    if launch("dotnet", move prep)? != 0 { return 2 }
+    if launch("$home/droplet-il", move prep)? != 0 { return 2 }
 
     let file = std.path.file_name(opts.target) catch { NotFound => fail Problem { message: "invalid test filename" } }
     let args: Vec<str> = []
     for i in 1..opts.command.len() {
         args.push(if opts.command[i] == "@target" { "$root/app/$file" } else { opts.command[i].clone() })
     }
+    let ready = std.sys.Clock.now()
     let status = launch(opts.command[0], move args)?
+    let done = std.sys.Clock.now()
     try {
-        publish(opts, root, status)?
+        let code = publish(opts, root, status)?
+        if opts.timings {
+            let prepare_ms = (ready - start) / 1000000
+            let command_ms = (done - ready) / 1000000
+            let report_ms = (std.sys.Clock.now() - done) / 1000000
+            std.sys.Stdio.eprintln("droplet   prepare ${prepare_ms}ms   command ${command_ms}ms   report ${report_ms}ms")
+        }
+        code
     } catch {
         err => {
             if status != 0 {
@@ -160,18 +197,18 @@ priv fn save_report(path: str, data: str) needs { std.sys.Fs } fails { std.sys.I
 
 priv fn publish(opts: Options, root: str, status: u8) -> u8 needs { std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed, Problem } {
-    let data = decode_map(std.sys.Fs.read("$root/map")?)?
+    let slots = std.sys.Fs.read("$root/hits")?
+    let recording = decode_map(std.sys.Fs.read("$root/map")?, slots)?
     let prefix = if opts.source.is_empty() { std.sys.Fs.resolve(".")? } else { opts.source.clone() }
     if !prefix.ends_with("/") { prefix.push("/") }
-    for i in 0..data.files.len() {
-        if data.files[i].path.starts_with(prefix) {
-            let path = data.files[i].path.clone()
-            data.files[i].path = path[prefix.len()..path.len()].clone()
+    for i in 0..recording.data.files.len() {
+        if recording.data.files[i].path.starts_with(prefix) {
+            let path = recording.data.files[i].path.clone()
+            recording.data.files[i].path = path[prefix.len()..path.len()].clone()
         }
     }
-    let hits = std.sys.Fs.read("$root/hits")?
-    let report = summarize(data, hits, opts.missing)?
-    if !opts.detail.is_empty() { save_report(opts.detail, branch_json(data, hits))? }
+    let report = summarize(recording.data, recording.hits, opts.missing)?
+    if !opts.detail.is_empty() { save_report(opts.detail, branch_json(recording.data, recording.hits))? }
     save_report(opts.output, report.xml)?
     if !report.missing.is_empty() { std.sys.Stdio.write_out(report.missing)? }
     std.sys.Stdio.write_out("droplet   ${summary(report.total)}   ${opts.output}\n")?
@@ -186,7 +223,7 @@ priv fn publish(opts: Options, root: str, status: u8) -> u8 needs { std.sys.Fs, 
     0
 }
 
-pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
     let args = std.os.args()
     try {
         if args.len() == 1 && args[0] == "--help" {
@@ -194,7 +231,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             return 0
         }
         if args.len() == 1 && args[0] == "--version" {
-            std.sys.Stdio.write_out("droplet 0.2.0\n")?
+            std.sys.Stdio.write_out("droplet 0.3.0\n")?
             return 0
         }
         run(parse(args)?)?
@@ -220,4 +257,9 @@ test "options stop at the command boundary" {
     assert o.modules.len() == 2
     assert o.lines == 83
     assert o.command[2] == "--min-line"
+}
+
+test "resolve the installed .NET 8 framework with a spaced root" {
+    let list = "Microsoft.NETCore.App 8.0.4 [/opt/a b]\nMicrosoft.NETCore.App 8.0.34 [/opt/a b]\nMicrosoft.NETCore.App 9.0.1 [/opt/c]\n"
+    assert framework_dir(list)? == "/opt/a b/8.0.34"
 }

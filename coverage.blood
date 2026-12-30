@@ -201,7 +201,7 @@ priv fn summarize(data: Manifest, hits: Vec<u8>, show: bool = false) -> Report f
         classes.push("      </classes>\n    </package>\n")
     }
     let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-    xml.push("<coverage version=\"droplet-0.2.0\" timestamp=\"0\" ${rates(total)}")
+    xml.push("<coverage version=\"droplet-0.3.0\" timestamp=\"0\" ${rates(total)}")
     xml.push(" lines-covered=\"${total.covered}\" lines-valid=\"${total.lines}\"")
     xml.push(" branches-covered=\"${total.taken}\" branches-valid=\"${total.edges}\">\n")
     xml.push("  <sources><source>.</source></sources>\n  <packages>\n")

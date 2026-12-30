@@ -1,9 +1,8 @@
 namespace droplet
 
-// DRP2: magic, u32 document count, pairs of length-prefixed UTF-8 strings,
-// then (file, first line, last line, edge) in hit order. An edge carries
-// its original IL offsets, path index and method-local ordinal as four u32s,
-// followed by a bool indicating whether it appears on the XML line.
+// DRP3 is little endian. Points describe logical coverage, slots are physical
+// hit bytes. Multiple points may share a slot at the same IL instruction.
+// Extra (point, slot) pairs union hits for repeated Coverlet branch keys.
 priv fn word(mut r: std.bytes.Reader) -> u64 fails { Problem } {
     let .Some(n) = r.u32_le() else { fail Problem { message: "truncated probe map" } }
     n.to_u64()
@@ -15,9 +14,14 @@ priv fn read_name(mut r: std.bytes.Reader) -> str fails { Problem, std.Malformed
     std.bytes.to_str(data)?
 }
 
-priv fn decode_map(data: Vec<u8>) -> Manifest fails { Problem, std.Malformed } {
+priv struct Recording {
+    data: Manifest,
+    hits: Vec<u8>,
+}
+
+priv fn decode_map(data: Vec<u8>, slots: Vec<u8>) -> Recording fails { Problem, std.Malformed } {
     let r = std.bytes.Reader.new(data)
-    if word(mut r)? != 0x32505244 {
+    if word(mut r)? != 0x33505244 {
         fail Problem { message: "unsupported adapter version" }
     }
     let count = word(mut r)?
@@ -27,8 +31,20 @@ priv fn decode_map(data: Vec<u8>) -> Manifest fails { Problem, std.Malformed } {
         let path = read_name(mut r)?
         files.push(Document { module: move module, path: move path })
     }
-    let probes: Vec<Probe> = Vec.with_capacity(r.remaining() / 13)
-    while !r.is_empty() {
+    if word(mut r)? != slots.len() {
+        fail Problem { message: "probe map and hit file disagree" }
+    }
+    for bit in slots {
+        if bit > 1 { fail Problem { message: "invalid hit byte" } }
+    }
+    let points = word(mut r)?
+    let aliases = word(mut r)?
+    if points > r.remaining() / 17 { fail Problem { message: "truncated points" } }
+    let probes: Vec<Probe> = Vec.with_capacity(points)
+    let hits: Vec<u8> = Vec.with_capacity(points)
+    for _ in 0..points {
+        let slot = word(mut r)?
+        if slot >= slots.len() { fail Problem { message: "invalid hit slot" } }
         let file = word(mut r)?
         let start = word(mut r)?
         let end = word(mut r)?
@@ -43,21 +59,54 @@ priv fn decode_map(data: Vec<u8>) -> Manifest fails { Problem, std.Malformed } {
             p.listed = listed
         }
         probes.push(p)
+        hits.push(slots[slot])
     }
-    Manifest { files: move files, probes: move probes }
+    if aliases * 8 != r.remaining() { fail Problem { message: "invalid branch alias table" } }
+    for _ in 0..aliases {
+        let point = word(mut r)?
+        let slot = word(mut r)?
+        if point >= points || slot >= slots.len() || !probes[point].edge {
+            fail Problem { message: "invalid branch alias" }
+        }
+        if slots[slot] == 1 { hits[point] = 1 }
+    }
+    Recording { data: Manifest { files: move files, probes: move probes }, hits: move hits }
 }
 
-test "decode a one-document, one-probe manifest" {
-    let m = decode_map([
-        68, 82, 80, 50, 1, 0, 0, 0,
+test "shared storage and repeated branch keys preserve independent hits" {
+    let map: Vec<u8> = [
+        68, 82, 80, 51, 1, 0, 0, 0,
         1, 0, 0, 0, 65, 1, 0, 0, 0, 66,
-        0, 0, 0, 0, 7, 0, 0, 0, 7, 0, 0, 0, 1,
+        2, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 7, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 7, 0, 0, 0, 1,
         3, 0, 0, 0, 9, 0, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0, 0,
-    ])?
-    assert m.files[0].module == "A"
-    assert m.files[0].path == "B"
-    assert m.probes[0].start == 7
-    assert m.probes[0].edge && !m.probes[0].listed
-    assert m.probes[0].offset == 3 && m.probes[0].target == 9
-    assert m.probes[0].path == 1 && m.probes[0].ordinal == 5
+        1, 0, 0, 0, 1, 0, 0, 0,
+    ]
+    let m = decode_map(map, [1, 0])?
+    assert m.data.files[0].module == "A" && m.data.files[0].path == "B"
+    assert m.data.probes[0].start == 7
+    let edge = m.data.probes[1]
+    assert edge.edge && !edge.listed
+    assert edge.offset == 3 && edge.target == 9
+    assert edge.path == 1 && edge.ordinal == 5
+    assert m.hits[0] == 1 && m.hits[1] == 1
+    let alias = decode_map(map, [0, 1])?
+    assert alias.hits[0] == 0 && alias.hits[1] == 1
+}
+
+test "reject branch aliases outside the logical map" {
+    let bad: Vec<u8> = [
+        68, 82, 80, 51, 0, 0, 0, 0,
+        1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0,
+    ]
+    let rejected = try {
+        let _ = decode_map(bad, [1])?
+        false
+    } catch {
+        Problem { message } => message == "invalid branch alias",
+        std.Malformed { .. } => false,
+    }
+    assert rejected
 }

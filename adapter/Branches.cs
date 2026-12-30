@@ -13,7 +13,8 @@ internal static class Branches
         member.CustomAttributes.Any(a => a.AttributeType.FullName ==
             "System.Runtime.CompilerServices.CompilerGeneratedAttribute");
 
-    internal static List<Outcome> Find(MethodDefinition method, bool direct)
+    internal static List<Outcome> Find(MethodDefinition method,
+        IDictionary<Instruction, SequencePoint> points, bool direct)
     {
         var result = new List<Outcome>();
         var body = method.Body;
@@ -25,7 +26,6 @@ internal static class Branches
             body.Instructions.Take(3).Any(op => op.Operand is FieldReference { Name: "<>1__state" });
         var iteratorDispatch = !direct && iterator && Generated(type);
         var secondDispatch = false;
-        var points = method.DebugInformation.GetSequencePointMapping();
         var first = method.DebugInformation.SequencePoints.FirstOrDefault(p => !p.IsHidden);
         if (first == null) return result;
         var visible = body.ExceptionHandlers.Count == 0 ? [] :

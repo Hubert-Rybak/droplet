@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -50,6 +51,7 @@ def exercise(config, work):
     assert all(b["module"] == "Ledger.dll" and b["file"] == "tests/Ledger/Quote.cs"
                and b["line"] == 7 and b["listed"] for b in outcomes)
     assert "missed lines: 8, 12" in output and "branches at: 7 (1/2 taken)" in output
+    assert "droplet   prepare" not in output
     release = config == "Release"
     assert totals(report) == ((2, 4, 1, 2) if release else (4, 6, 1, 2))
     tree = ET.parse(report)
@@ -57,7 +59,11 @@ def exercise(config, work):
     lines = {int(x.get("number")): int(x.get("hits")) for x in tree.findall(".//line")}
     assert lines == ({7: 1, 8: 0, 9: 1, 12: 0} if release else
                      {6: 1, 7: 1, 8: 0, 9: 1, 10: 1, 12: 0})
-    run(*options, "--min-line", "50", "--min-branch", "50", *cmd)
+    timed = subprocess.run([CLI, *options, "--timings", "--min-line", "50",
+                            "--min-branch", "50", *cmd], check=True, capture_output=True, text=True)
+    assert "droplet   prepare" not in timed.stdout
+    assert re.search(r"^droplet   prepare \d+ms   command \d+ms   report \d+ms$",
+                     timed.stderr, flags=re.MULTILINE), timed.stderr
     run(*options, "--min-branch", "51", *cmd, expected=3)
     run(*options, "--min-line", "100", *cmd, "fail", expected=17)
     assert totals(report)[2:] == (1, 2)
@@ -119,6 +125,13 @@ def exercise(config, work):
         shutil.copytree(folder, copy)
         run(copy / "Runner.dll", "--include", "Ledger.dll", *cmd, cwd=work)
         assert totals(work / "coverage.cobertura.xml") == (2, 4, 1, 2)
+        (copy / "link").symlink_to(copy / "Runner.dll")
+        assert "Symlink" in run(copy / "Runner.dll", "--include", "Ledger.dll", *cmd, expected=2)
+        (copy / "link").unlink()
+        fake_host = work / "dotnet"
+        fake_host.write_text("#!/bin/sh\necho 'Microsoft.NETCore.App 9.0.1 [/opt/runtime]'\n")
+        fake_host.chmod(0o755)
+        assert "expected .NET 8" in run(*options, *cmd, env={**os.environ, "PATH": str(work)}, expected=2)
         shutil.copyfile(ROOT / "tests/Runner/bin/Debug/net8.0/Ledger.pdb", copy / "Ledger.pdb")
         run(copy / "Runner.dll", "--include", "Ledger.dll", *cmd, expected=2)
         (copy / "Ledger.pdb").unlink()
@@ -128,7 +141,7 @@ def exercise(config, work):
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     assert "droplet" in run("--help")
-    assert "0.2.0" in run("--version")
+    assert "0.3.0" in run("--version")
     run(expected=2)
     for config in ("Debug", "Release"):
         exercise(config, work)
@@ -150,6 +163,10 @@ with tempfile.TemporaryDirectory() as tmp:
         outcomes = [b for b in branches if b["line"] == 8]
         assert len(outcomes) == 4 and sum(b["hit"] for b in outcomes) == hits
         assert len({b["target"] for b in outcomes}) == 3
+        # Two methods write to distinct instructions under one branch key.
+        shared = [b for b in branches if b["line"] == 54]
+        assert len(shared) == (2 if mode == "coverlet" else 4), shared
+        assert sum(b["hit"] for b in shared) == 1
         # The switch ran, but the unselected arms must remain uncovered.
         lines = {int(x.get("number")): int(x.get("hits"))
                  for x in ET.parse(report).findall(".//line")}

@@ -34,7 +34,7 @@ Droplet instruments a private copy of your build output. Two jobs can measure th
 
 ## Quick start
 
-Download **droplet-linux-x64** from a [successful CI run](https://github.com/Hubert-Rybak/droplet/actions/workflows/ci.yml?query=branch%3Amaster+is%3Asuccess). Unzip the artifact, then run these commands inside the extracted folder. Keep the executable and its companion files together.
+Download **droplet-linux-x64** from a [successful CI run](https://github.com/Hubert-Rybak/droplet/actions/workflows/ci.yml?query=branch%3Amaster+is%3Asuccess). Unzip the artifact, then run these commands inside the extracted folder. Keep `droplet` and `droplet-il` together.
 
 ```bash
 sha256sum -c droplet-linux-x64.tar.gz.sha256
@@ -44,7 +44,7 @@ export PATH="$HOME/.local/opt/droplet:$PATH"
 droplet --version
 ```
 
-With the .NET 8 SDK on your path, try the [included xUnit suite](tests/Suite) from the repository root.
+With the repository’s .NET 8.0.428 SDK on your path, try the [included xUnit suite](tests/Suite) from the repository root.
 
 ```bash
 dotnet build tests/Suite -c Release
@@ -110,7 +110,10 @@ Remove `negative` to see the branch gate fail with exit status 3. Add it back to
 | `--branch-mode MODE` | Use `coverlet` (default) for destination hits or `edge` for direct path probes. |
 | `--branch-report PATH` | Also save JSON with one record per reported outcome. Use a separate output path. |
 | `--show-missing` | Print missed line ranges and incomplete branch counts by file. |
+| `--timings` | Print preparation, command and report times in milliseconds to standard error. |
 | `--help`, `--version` | Show usage or the installed version. |
+
+Use `--timings` to investigate a slow CI job. Preparation includes framework discovery, copying the build output and rewriting IL. Command time includes the test runner and its children. Report time includes aggregation, report writing and the coverage gates. The three intervals exclude CLI startup and final cleanup.
 
 ## Benchmarks
 
@@ -172,7 +175,7 @@ For example, consider `(text ?? fallback ?? "").Length`. With a non-null `text`,
 
 Use `--branch-report branches.json` to inspect `module`, `file`, `line`, `ordinal`, `offset`, `target`, `path`, `hit` and `listed`. Offsets refer to the original IL within a method. When generated methods share a line, Coverlet can count a branch in the total without listing it on that XML line. These outcomes have `listed: false` and still contribute to the branch gate.
 
-The [Blood CLI](main.blood) manages the run, [reads the probe map](map.blood), [aggregates hits and emits XML](coverage.blood). A [C# adapter](adapter/Program.cs) uses [Mono.Cecil](https://github.com/jbevain/cecil) to rewrite IL. Each probe stores a single byte in a shared memory-mapped file. Parallel processes write the same value, so there is no per-hit lock or shutdown merge.
+The [Blood CLI](main.blood) manages the run, [reads the probe map](map.blood), [aggregates hits and emits XML](coverage.blood). A [C# adapter](adapter/Program.cs) compiled with Native AOT uses [Mono.Cecil](https://github.com/jbevain/cecil) to rewrite IL. Each probe stores a single byte in a shared memory-mapped file. In the default mode, a line and several branch destinations at the same IL instruction can share one store. The [probe map](adapter/ProbeMap.cs) keeps each reported outcome separate. Parallel processes write the same value, so there is no per-hit lock or shutdown merge.
 
 ### Limits
 
@@ -184,7 +187,7 @@ Use a dedicated build directory. Droplet copies the directory tree, rejects syml
 
 ## Build from source
 
-Install the .NET 8.0.4xx SDK, Clang 16+ with LLD, and [Blood](https://blood-lang.org) 0.0.27. Blood is pre-alpha, so the compiler version matters. The [CI workflow](.github/workflows/ci.yml) verifies the compiler archive against its SHA-256 digest.
+Install the [.NET SDK 8.0.428](https://dotnet.microsoft.com/download/dotnet/8.0), Clang 16+ with LLD, the zlib development headers (`zlib1g-dev` on Ubuntu) and [Blood](https://blood-lang.org) 0.0.27. Blood is pre-alpha, so the compiler version matters. The [CI workflow](.github/workflows/ci.yml) verifies the compiler archive against its SHA-256 digest.
 
 ```bash
 git clone https://github.com/Hubert-Rybak/droplet.git
@@ -194,7 +197,7 @@ export PATH="$PWD/dist:$PATH"
 droplet --help
 ```
 
-Only the build needs Blood and Clang. To [contribute](CONTRIBUTING.md), run the checks below with Python 3.10+ and include a small reproducer for coverage changes.
+Only the build needs Blood and Clang. The SDK pin matches the locked Native AOT toolchain. See the [build notes](CONTRIBUTING.md#native-adapter) for the Mono.Cecil linker warning. To [contribute](CONTRIBUTING.md), run the checks below with Python 3.10+ and include a small reproducer for coverage changes.
 
 ```bash
 blood check
