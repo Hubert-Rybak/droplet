@@ -1,0 +1,5 @@
+Package {
+    name: "droplet"
+    version: "0.1.0"
+    entry: "droplet.main"
+}

@@ -1,0 +1,184 @@
+namespace droplet
+
+priv const HELP: str = """
+Droplet 0.1.0   .NET coverage for CI
+
+  droplet TEST.dll --include PRODUCT.dll [options] [-- COMMAND @target ...]
+
+  --include NAME      DLL beside TEST.dll to instrument (repeatable)
+  --output PATH       Cobertura XML (default coverage.cobertura.xml)
+  --source-root PATH  Strip this PDB path prefix (default current directory)
+  --min-line N        Require N percent line coverage (integer 0..100)
+  --min-branch N      Require N percent branch coverage (integer 0..100)
+  --help, --version
+
+Default command: dotnet vstest @target
+Each standalone @target becomes the absolute path of the staged test DLL.
+Exit: 0 pass, 2 tool error, 3 coverage below minimum, or the test exit code.
+"""
+
+priv struct Options {
+    target: str,
+    modules: Vec<str>,
+    output: str,
+    source: str,
+    lines: u64,
+    branches: u64,
+    command: Vec<str>,
+}
+
+priv struct Problem {
+    message: str,
+}
+
+priv fn percent(value: str) -> u64 fails { Problem } {
+    let n = std.num.parse_u64(value) catch {
+        std.Malformed { .. } => 101,
+        std.Overflow { .. } => 101,
+    }
+    if n > 100 { fail Problem { message: "expected a percentage from 0 to 100, got '$value'" } }
+    n
+}
+
+priv fn parse(args: Vec<str>) -> Options fails { Problem } {
+    if args.is_empty() || !args[0].ends_with(".dll") {
+        fail Problem { message: "expected a test DLL first (try --help)" }
+    }
+    let opts = Options {
+        target: args[0].clone(), modules: [], output: "coverage.cobertura.xml",
+        source: "", lines: 0, branches: 0, command: ["dotnet", "vstest", "@target"],
+    }
+    let i: u64 = 1
+    while i < args.len() {
+        let key = args[i].clone()
+        i += 1
+        if key == "--" {
+            opts.command.clear()
+            let staged = false
+            for j in i..args.len() {
+                if args[j] == "@target" { staged = true }
+                opts.command.push(args[j].clone())
+            }
+            if !staged || opts.command[0] == "@target" {
+                fail Problem { message: "supply a command with an @target argument after --" }
+            }
+            break
+        }
+        if i == args.len() { fail Problem { message: "missing value for $key" } }
+        match key {
+            "--include" => opts.modules.push(args[i].clone()),
+            "--output" => opts.output = args[i].clone(),
+            "--source-root" => opts.source = args[i].clone(),
+            "--min-line" => opts.lines = percent(args[i])?,
+            "--min-branch" => opts.branches = percent(args[i])?,
+            _ => fail Problem { message: "unknown option '$key'" },
+        }
+        i += 1
+    }
+    if opts.output.ends_with(".dll") || opts.output.ends_with(".pdb") || opts.output.is_empty() {
+        fail Problem { message: "expected a report path, got '${opts.output}'" }
+    }
+    if opts.modules.is_empty() { fail Problem { message: "select at least one DLL with --include" } }
+    opts
+}
+
+priv fn launch(program: str, move args: Vec<str>) -> u8 needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    cmd.args = move args
+    match std.sys.Process.run_status(cmd)?.status {
+        .Code { code } => code,
+        .Signal { number } => 128 + number,
+        .Unknown => 2,
+    }
+}
+
+priv fn run(opts: Options) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    let temp = std.r#test.TempDir.with_prefix("droplet")?
+    defer temp.close_quiet()
+    let root = temp.path()
+    let exe = std.sys.Fs.resolve("/proc/self/exe")?
+    let home = std.path.parent(exe) catch { NotFound => "." }
+    let prep: Vec<str> = ["$home/Droplet.IL.dll", root.clone(), opts.target.clone()]
+    for name in opts.modules { prep.push(name.clone()) }
+    if launch("dotnet", move prep)? != 0 { return 2 }
+
+    let file = std.path.file_name(opts.target) catch { NotFound => fail Problem { message: "invalid test filename" } }
+    let args: Vec<str> = []
+    for i in 1..opts.command.len() {
+        args.push(if opts.command[i] == "@target" { "$root/app/$file" } else { opts.command[i].clone() })
+    }
+    let status = launch(opts.command[0], move args)?
+    try {
+        publish(opts, root, status)?
+    } catch {
+        err => {
+            if status != 0 {
+                std.sys.Stdio.eprintln("droplet: could not publish coverage for failing test run")
+                return status
+            }
+            fail err
+        },
+    }
+}
+
+priv fn publish(opts: Options, root: str, status: u8) -> u8 needs { std.sys.Fs, std.sys.Stdio }
+    fails { std.sys.IoError, std.Malformed, Problem } {
+    let data = decode_map(std.sys.Fs.read("$root/map")?)?
+    let prefix = if opts.source.is_empty() { std.sys.Fs.resolve(".")? } else { opts.source.clone() }
+    if !prefix.ends_with("/") { prefix.push("/") }
+    for i in 0..data.files.len() {
+        if data.files[i].path.starts_with(prefix) {
+            let path = data.files[i].path.clone()
+            data.files[i].path = path[prefix.len()..path.len()].clone()
+        }
+    }
+    let hits = std.sys.Fs.read("$root/hits")?
+    let report = summarize(data, hits)?
+    if std.path.parent_view(opts.output) is .Some(dir) {
+        if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+    }
+    std.sys.Fs.write_atomic(opts.output, report.xml)?
+    std.sys.Stdio.write_out("droplet   ${summary(report.total)}   ${opts.output}\n")?
+    if status != 0 { return status }
+    if report.total.covered == 0 {
+        fail Problem { message: "no lines hit, check --include and the test command" }
+    }
+    if !passes(report.total, opts.lines, opts.branches) {
+        std.sys.Stdio.eprintln("droplet: minimum coverage unmet (lines ${opts.lines}%, branches ${opts.branches}%)")
+        return 3
+    }
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let args = std.os.args()
+    try {
+        if args.len() == 1 && args[0] == "--help" {
+            std.sys.Stdio.write_out("$HELP\n")?
+            return 0
+        }
+        if args.len() == 1 && args[0] == "--version" {
+            std.sys.Stdio.write_out("droplet 0.1.0\n")?
+            return 0
+        }
+        run(parse(args)?)?
+    } catch {
+        Problem { message } => { std.sys.Stdio.eprintln("droplet: $message")
+            2 },
+        std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("droplet: $path ($kind)")
+            2 },
+        std.Malformed { .. } => { std.sys.Stdio.eprintln("droplet: invalid probe map")
+            2 },
+    }
+}
+
+test "options stop at the command boundary" {
+    let o = parse(["Tests.dll", "--include", "A.dll", "--include", "B.dll",
+        "--min-line", "83", "--", "dotnet", "@target", "--min-line", "1"])?
+    assert o.modules.len() == 2
+    assert o.lines == 83
+    assert o.command[2] == "--min-line"
+}

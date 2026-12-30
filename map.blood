@@ -1,0 +1,49 @@
+namespace droplet
+
+// DRP1: magic, u32 document count, pairs of length-prefixed UTF-8 strings,
+// then fixed-size (file, first line, last line, edge) records in hit order.
+priv fn word(mut r: std.bytes.Reader) -> u64 fails { Problem } {
+    let .Some(n) = r.u32_le() else { fail Problem { message: "truncated probe map" } }
+    n.to_u64()
+}
+
+priv fn read_name(mut r: std.bytes.Reader) -> str fails { Problem, std.Malformed } {
+    let n = word(mut r)?
+    let .Some(data) = r.take(n) else { fail Problem { message: "truncated document name" } }
+    std.bytes.to_str(data)?
+}
+
+priv fn decode_map(data: Vec<u8>) -> Manifest fails { Problem, std.Malformed } {
+    let r = std.bytes.Reader.new(data)
+    if word(mut r)? != 0x31505244 {
+        fail Problem { message: "unsupported adapter version" }
+    }
+    let count = word(mut r)?
+    let files: Vec<Document> = []
+    for _ in 0..count {
+        let module = read_name(mut r)?
+        let path = read_name(mut r)?
+        files.push(Document { module: move module, path: move path })
+    }
+    let probes: Vec<Probe> = Vec.with_capacity(r.remaining() / 13)
+    while !r.is_empty() {
+        let file = word(mut r)?
+        let start = word(mut r)?
+        let end = word(mut r)?
+        let .Some(edge) = r.bool() else { fail Problem { message: "invalid probe type" } }
+        probes.push(Probe { file, start, end, edge })
+    }
+    Manifest { files: move files, probes: move probes }
+}
+
+test "decode a one-document, one-probe manifest" {
+    let m = decode_map([
+        68, 82, 80, 49, 1, 0, 0, 0,
+        1, 0, 0, 0, 65, 1, 0, 0, 0, 66,
+        0, 0, 0, 0, 7, 0, 0, 0, 7, 0, 0, 0, 1,
+    ])?
+    assert m.files[0].module == "A"
+    assert m.files[0].path == "B"
+    assert m.probes[0].start == 7
+    assert m.probes[0].edge
+}

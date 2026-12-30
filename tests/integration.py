@@ -1,0 +1,104 @@
+"""End-to-end checks against real portable PDBs, embedded PDBs and VSTest."""
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+from xml.etree import ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+os.chdir(ROOT)
+CLI = ROOT / "dist/droplet"
+
+
+def run(*args, expected=0, cwd=ROOT, env=None):
+    p = subprocess.run([CLI, *args], cwd=cwd, env=env, text=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
+    assert p.returncode == expected, (args, p.returncode, p.stdout)
+    return p.stdout
+
+
+def snapshot(folder):
+    return {f: sha256(f.read_bytes()).digest() for f in folder.rglob("*") if f.is_file()}
+
+
+def totals(report):
+    doc = ET.parse(report).getroot()
+    return tuple(int(doc.attrib[key]) for key in
+                 ("lines-covered", "lines-valid", "branches-covered", "branches-valid"))
+
+
+def exercise(config, work):
+    subprocess.run(["dotnet", "build", "tests/Runner", "-c", config], check=True)
+    folder = ROOT / f"tests/Runner/bin/{config}/net8.0"
+    before = snapshot(folder)
+    dll = folder / "Runner.dll"
+    report = work / "nested folder" / "report.xml"
+    options = [dll, "--include", "Ledger.dll", "--output", report]
+    cmd = ["--", "dotnet", "@target"]
+    run(*options, *cmd)
+    release = config == "Release"
+    assert totals(report) == ((2, 4, 1, 2) if release else (4, 6, 1, 2))
+    tree = ET.parse(report)
+    assert tree.find(".//class").get("filename") == "tests/Ledger/Quote.cs"
+    lines = {int(x.get("number")): int(x.get("hits")) for x in tree.findall(".//line")}
+    assert lines == ({7: 1, 8: 0, 9: 1, 12: 0} if release else
+                     {6: 1, 7: 1, 8: 0, 9: 1, 10: 1, 12: 0})
+    run(*options, "--min-line", "50", "--min-branch", "50", *cmd)
+    run(*options, "--min-branch", "51", *cmd, expected=3)
+    run(*options, "--min-line", "100", *cmd, "fail", expected=17)
+    assert totals(report)[2:] == (1, 2)
+    run(*options, "--min-branch", "100", *cmd, "negative")
+    assert totals(report) == ((3, 4, 2, 2) if release else (5, 6, 2, 2))
+    run(*options, "--include", "Flow.dll", *cmd, "flow")
+    assert totals(report) == ((19, 21, 8, 9) if release else (29, 31, 8, 9))
+    tree = ET.parse(report)
+    assert len(tree.findall(".//package")) == 2
+    assert len(tree.findall(".//class")) == 3
+    assert any(x.get("condition-coverage") == "100% (7/7)" for x in tree.findall(".//line"))
+    assert snapshot(folder) == before
+
+    if release:
+        run(*options, "--", "true", "@target", expected=2)
+        assert totals(report) == (0, 4, 0, 2)
+        run(*options, "--", "dotnet", "Runner.dll", expected=2)
+        run(*options, "--min-line", "-1", *cmd, expected=2)
+        run(*options, "--min-branch", "101", *cmd, expected=2)
+        run(*options, "--include", "../Ledger.dll", *cmd, expected=2)
+
+        # Both invocations must be free to stage the same input at once.
+        def one(i):
+            path = work / f"{i}.xml"
+            run(dll, "--include", "Ledger.dll", "--output", path, *cmd,
+                "negative" if i else "positive")
+            return totals(path)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            assert list(pool.map(one, [0, 1])) == [(2, 4, 1, 2), (3, 4, 2, 2)]
+        assert snapshot(folder) == before
+
+        # A separate process contributes its hits to the same mapping.
+        run(*options, "--", "sh", "-ec", 'dotnet "$1" & dotnet "$1" negative; wait',
+            "parallel", "@target")
+        assert totals(report) == (3, 4, 2, 2)
+        copy = work / "input with spaces"
+        shutil.copytree(folder, copy)
+        run(copy / "Runner.dll", "--include", "Ledger.dll", *cmd, cwd=work)
+        assert totals(work / "coverage.cobertura.xml") == (2, 4, 1, 2)
+        (copy / "Ledger.pdb").unlink()
+        run(copy / "Runner.dll", "--include", "Ledger.dll", *cmd, expected=2)
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    work = Path(tmp)
+    assert "droplet" in run("--help")
+    assert "0.1.0" in run("--version")
+    run(expected=2)
+    for config in ("Debug", "Release"):
+        exercise(config, work)
+    subprocess.run(["dotnet", "build", "tests/Suite", "-c", "Release"], check=True)
+    run("tests/Suite/bin/Release/net8.0/Suite.dll", "--include", "Ledger.dll",
+        "--output", work / "suite.xml")
+    assert totals(work / "suite.xml") == (2, 4, 1, 2)
+print("Droplet integration checks passed")
