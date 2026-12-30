@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 144" role="img" aria-labelledby="name">
+  <title id="name">Droplet — a checkmark cut through a drop</title>
+  <defs>
+    <linearGradient id="ink" x1="0.28" y1="0" x2="0.72" y2="1">
+      <stop stop-color="#ff745a"/>
+      <stop offset=".48" stop-color="#ff343e"/>
+      <stop offset="1" stop-color="#d30939"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ink)" d="M66 4C56 27 13 55 13 88a51 51 0 1 0 101-10C93 86 74 103 58 122L28 87l9-8 21 16c14-15 30-28 48-36C94 39 74 23 66 4Z"/>
+  <circle cx="116" cy="48" r="7" fill="#ff4244"/>
+</svg>
