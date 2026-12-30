@@ -1,16 +1,18 @@
 """Render every recorded sample as static SVG with no plotting dependencies."""
 import csv
 from html import escape
+import json
 from math import ceil
 from pathlib import Path
 from statistics import median
 import sys
 
-TOOLS = [("plain", "Plain", "#a9b5c5"), ("droplet", "Droplet", "#ff686e"),
-         ("coverlet", "Coverlet", "#5fd3c4")]
-TICK = "#8492a6"
+TOOLS = [("plain", "Plain VSTest", "#bac6d8"), ("previous", "Droplet 0.2.0", "#afa6ff"),
+         ("droplet", "Droplet 0.3.0", "#ff7179"), ("coverlet", "Coverlet", "#5fd3c4")]
+TICK = "#96a6bd"
 PAPER = "#101620"
 TEXT = "#f3f5f8"
+LEFT, RIGHT = 405, 990
 
 
 def label(x, y, value, size=17, color=TEXT, weight=400, align="start"):
@@ -22,8 +24,26 @@ def rule(x, top, end, bottom, color, width=1):
     print(f'<path d="M{x} {top}L{end} {bottom}" stroke="{color}" stroke-width="{width}"/>')
 
 
-def chart(samples):
-    width, height = 1080, 124 + 144 * len(samples)
+def dots(values, limit, center, color):
+    # Stack nearby observations without changing the horizontal time coordinate.
+    lanes = (0, -7, 7, -14, 14)
+    last = {lane: 0 for lane in lanes}
+    for sec in sorted(values):
+        x = LEFT + (RIGHT - LEFT) * sec / limit
+        lane = next((dy for dy in lanes if x - last[dy] >= 7), min(last, key=last.get))
+        last[lane] = x
+        print(f'<circle cx="{x:.2f}" cy="{center + lane}" r="3.9" fill="{color}" '
+              f'stroke="{PAPER}" stroke-width="1"><title>{sec:.3f} s</title></circle>')
+    x = round(LEFT + (RIGHT - LEFT) * median(values) / limit, 2)
+    rule(x, center - 16, x, center + 16, PAPER, 5)
+    rule(x, center - 16, x, center + 16, TEXT, 2.5)
+
+
+def chart(samples, versions):
+    tools = [(key, title, color) for key, title, color in TOOLS
+             if any(key in runs for runs in samples.values())]
+    stride = 48 + 39 * len(tools)
+    width, height = 1180, 124 + stride * len(samples)
     print(f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
           f'viewBox="0 0 {width} {height}" role="img" aria-labelledby="title description">')
     print('<title id="title">Elapsed time for each test run</title>')
@@ -32,33 +52,27 @@ def chart(samples):
     print(f'<rect width="100%" height="100%" rx="18" fill="{PAPER}"/>')
     print('<g font-family="DejaVu Sans, sans-serif">')
     label(32, 46, "Elapsed time per run", 27, weight=700)
-    label(32, 79, "One dot per run. Vertical marks show medians. Each suite has its own scale.", 17, "#b8c5d6")
-    label(1044, 79, "Median", 17, "#b8c5d6", 700, "end")
+    label(32, 79, "One dot per run. Vertical marks show medians. Each suite has its own scale.", 18, "#b8c5d6")
+    label(1146, 79, "Median", 18, "#b8c5d6", 700, "end")
     for group, (name, runs) in enumerate(samples.items()):
-        y = 104 + group * 144
+        y = 104 + group * stride
         seconds = max(max(t) for t in runs.values())
         limit = 2 * ceil(seconds / 2)
-        rule(32, y, 1044, y, "#2a3340")
-        label(32, y + 88, name, 19, weight=700)
+        rule(32, y, 1146, y, "#2a3340")
+        label(32, y + 18 + stride // 2, name, 20, weight=700)
         for j in range(5):
-            x = 340 + 141 * j
-            rule(x, y + 35, x, y + 130, "#2d3948")
-            label(x, y + 25, f"{limit * j / 4:g} s", 15, TICK, align="middle")
-        for i, (tool, title, color) in enumerate(TOOLS):
-            cy = y + 49 + i * 33
+            x = LEFT + (RIGHT - LEFT) * j / 4
+            rule(x, y + 35, x, y + stride - 13, "#2d3948")
+            label(x, y + 25, f"{limit * j / 4:g} s", 16, TICK, align="middle")
+        for i, (tool, title, color) in enumerate(tools):
+            cy = y + 55 + i * 39
             values = runs[tool]
-            center = median(values)
-            label(225, cy + 6, title, 17, color, 700)
-            label(1044, cy + 6, f"{center:.2f} s", 18, TEXT, 700, "end")
-            rule(340, cy, 904, cy, "#263240")
-            for n, value in enumerate(values):
-                x = 340 + 564 * value / limit
-                dy = (0, -5, 5)[n % 3]
-                print(f'<circle cx="{x:.2f}" cy="{cy + dy}" r="4.6" fill="{color}" '
-                      f'stroke="{PAPER}" stroke-width="1" opacity=".92"/>')
-            x = round(340 + 564 * center / limit, 2)
-            rule(x, cy - 12, x, cy + 12, PAPER, 6)
-            rule(x, cy - 12, x, cy + 12, TEXT, 2.5)
+            if tool in ("previous", "droplet") and tool in versions:
+                title = versions[tool].capitalize()
+            label(236, cy + 6, title, 18, color, 700)
+            label(1146, cy + 6, f"{median(values):.2f} s", 19, TEXT, 700, "end")
+            rule(LEFT, cy, RIGHT, cy, "#263240")
+            dots(values, limit, cy, color)
     print("</g>\n</svg>")
 
 
@@ -67,6 +81,8 @@ if __name__ == "__main__":
     samples = {}
     with path.open(newline="") as stream:
         for row in csv.DictReader(stream):
-            tools = samples.setdefault(row["project"], {name: [] for name, _, _ in TOOLS})
-            tools[row["tool"]].append(float(row["milliseconds"]) / 1000)
-    chart(samples)
+            runs = samples.setdefault(row["project"], {})
+            runs.setdefault(row["tool"], []).append(float(row["milliseconds"]) / 1000)
+    audit = path.with_name("audit.json")
+    versions = json.loads(audit.read_text())["versions"] if audit.exists() else {}
+    chart(samples, versions)

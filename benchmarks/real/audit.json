@@ -4,11 +4,55 @@
     "dotnet_runtimes": [
       "8.0.34"
     ],
-    "droplet": "droplet 0.2.0",
-    "coverlet": "6.0.4.1+90b21079d4"
+    "droplet": "droplet 0.3.0",
+    "coverlet": "6.0.4.1+90b21079d4",
+    "previous": "droplet 0.2.0"
   },
-  "rounds": 12,
+  "rounds": 24,
+  "order": "balanced",
   "projects": {
+    "AutoMapper": {
+      "files": 72,
+      "lines": [
+        3600,
+        3811
+      ],
+      "branches": [
+        2049,
+        2234
+      ],
+      "lines_sha256": "dafad0ee3b975e355afb43e5552fb28f9d78c43be54dd8bcffea03120a77dca5",
+      "branches_sha256": "7f4c4e169e64bb9fff494e859284d63a013b72d5aacb18c84815ab656e315543",
+      "xml_outcomes": 2218,
+      "xml_conditions_sha256": "8e34fec0445f643aac1bbbb436d32cf08a62454366cced1319ad682c987196b2",
+      "passed": 1177,
+      "skipped": 0,
+      "test_cases_sha256": "05dfa59c5553206ea6a1f057c4a0ac121a99b53b2c4ed343a996528b35333368",
+      "commit": "f13753466880413af7e4b2f642240ee06514544a",
+      "test_dll_sha256": "bd1319bb5795e4852233c22003aa8936c4d6c18a3262618e64f5e662ba8b69ea",
+      "module_dll_sha256": "87eee45bb80d861b386daa60691185321c7a7a45e35dc0fd31e3c8172a8d07f7"
+    },
+    "MediatR": {
+      "files": 18,
+      "lines": [
+        560,
+        623
+      ],
+      "branches": [
+        274,
+        364
+      ],
+      "lines_sha256": "83849ee9468f32a3ea0d6824a3ab3f2c28c957c00f1059419c5af2e45a7fd343",
+      "branches_sha256": "15fdf316a41d31e6e244a804b67b210bab06d62f713f122da12a03ef89413324",
+      "xml_outcomes": 364,
+      "xml_conditions_sha256": "e7e40995774a8b346aa908a2c8bb3a84b2c77247e1cddb721f935b146349c6b1",
+      "passed": 155,
+      "skipped": 2,
+      "test_cases_sha256": "517142ba00532be7ad056882302a2897311158fc4326b5bf7475f4dc1d808c4e",
+      "commit": "fb309026775ef953a64fb5339d074426c1ad2c37",
+      "test_dll_sha256": "a5b250199cc84b216cfb7d129acabc573ab26249f51558b76f365d7434a29800",
+      "module_dll_sha256": "acb884b50a4625f754bab26aaa24b50df92a4e4ace51db83dc485d81aee85492"
+    },
     "GuardClauses": {
       "files": 13,
       "lines": [
@@ -71,48 +115,6 @@
       "commit": "9e8073d8b502fbc91697d3cdb25b97a23d71a6c4",
       "test_dll_sha256": "5808af335ae4dcc9639834518b48ccfff3bb7dacb911fdc7a163961b112ca8bf",
       "module_dll_sha256": "14c69d435f692d202a9edd06bccb4c66ed4b6aa227ee945ca59c094d32cbff41"
-    },
-    "AutoMapper": {
-      "files": 72,
-      "lines": [
-        3600,
-        3811
-      ],
-      "branches": [
-        2049,
-        2234
-      ],
-      "lines_sha256": "dafad0ee3b975e355afb43e5552fb28f9d78c43be54dd8bcffea03120a77dca5",
-      "branches_sha256": "7f4c4e169e64bb9fff494e859284d63a013b72d5aacb18c84815ab656e315543",
-      "xml_outcomes": 2218,
-      "xml_conditions_sha256": "8e34fec0445f643aac1bbbb436d32cf08a62454366cced1319ad682c987196b2",
-      "passed": 1177,
-      "skipped": 0,
-      "test_cases_sha256": "05dfa59c5553206ea6a1f057c4a0ac121a99b53b2c4ed343a996528b35333368",
-      "commit": "f13753466880413af7e4b2f642240ee06514544a",
-      "test_dll_sha256": "bd1319bb5795e4852233c22003aa8936c4d6c18a3262618e64f5e662ba8b69ea",
-      "module_dll_sha256": "87eee45bb80d861b386daa60691185321c7a7a45e35dc0fd31e3c8172a8d07f7"
-    },
-    "MediatR": {
-      "files": 18,
-      "lines": [
-        560,
-        623
-      ],
-      "branches": [
-        274,
-        364
-      ],
-      "lines_sha256": "83849ee9468f32a3ea0d6824a3ab3f2c28c957c00f1059419c5af2e45a7fd343",
-      "branches_sha256": "15fdf316a41d31e6e244a804b67b210bab06d62f713f122da12a03ef89413324",
-      "xml_outcomes": 364,
-      "xml_conditions_sha256": "e7e40995774a8b346aa908a2c8bb3a84b2c77247e1cddb721f935b146349c6b1",
-      "passed": 155,
-      "skipped": 2,
-      "test_cases_sha256": "517142ba00532be7ad056882302a2897311158fc4326b5bf7475f4dc1d808c4e",
-      "commit": "fb309026775ef953a64fb5339d074426c1ad2c37",
-      "test_dll_sha256": "a5b250199cc84b216cfb7d129acabc573ab26249f51558b76f365d7434a29800",
-      "module_dll_sha256": "acb884b50a4625f754bab26aaa24b50df92a4e4ace51db83dc485d81aee85492"
     }
   }
 }

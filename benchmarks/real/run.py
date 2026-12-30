@@ -20,13 +20,19 @@ DROPLET = HERE.parents[1] / "dist/droplet"
 PROJECTS = {p["repo"].split("/")[-1]: p
             for p in json.loads((HERE / "projects.json").read_text())}
 TOOLS = ("plain", "droplet", "coverlet")
-ORDERS = list(permutations(TOOLS))
 SUMMARY = re.compile(r"Passed!\s+- Failed:\s+(\d+), Passed:\s+(\d+), "
                      r"Skipped:\s+(\d+), Total:\s+(\d+)")
 
 
 def output(*args, cwd=None):
     return subprocess.check_output(args, cwd=cwd, text=True).strip()
+
+
+def orders(tools):
+    """All permutations. Each block gives every tool one turn in each position."""
+    for tail in permutations(range(1, len(tools))):
+        for offset in range(len(tools)):
+            yield tuple(tools[(index + offset) % len(tools)] for index in (0, *tail))
 
 
 def prepare(work, name, reuse):
@@ -65,13 +71,13 @@ def binaries(folder):
             if f.suffix in (".dll", ".json", ".pdb") and f.is_file()}
 
 
-def command(tool, dll, module, dest, audit):
+def command(tool, dll, module, dest, audit, baseline=None):
     extra = ["--logger:trx;LogFileName=tests.trx", f"--ResultsDirectory:{dest}"] if audit else []
     if tool == "plain":
         return ["dotnet", "vstest", dll, *extra]
-    if tool == "droplet":
+    if tool in ("droplet", "previous"):
         reports = ["--branch-report", dest / "branches.json"] if audit else []
-        return [DROPLET, dll, "--include", module + ".dll",
+        return [DROPLET if tool == "droplet" else baseline, dll, "--include", module + ".dll",
                 "--output", dest / "coverage.cobertura.xml", *reports,
                 "--", "dotnet", "vstest", "@target", *extra]
     args = subprocess.list2cmdline(["vstest", str(dll), *extra])
@@ -83,15 +89,16 @@ def command(tool, dll, module, dest, audit):
             "--format", "cobertura", *reports, "--output", str(dest) + os.sep]
 
 
-def invoke(inputs, tool, dest, original, audit):
+def invoke(inputs, tool, dest, original, audit, baseline=None):
     repo, dll, module = inputs
     dest.mkdir(parents=True)
-    cmd = command(tool, dll, module, dest, audit)
+    cmd = command(tool, dll, module, dest, audit, baseline)
     log = dest / "run.log"
-    with log.open("wb") as stream:
-        start = perf_counter_ns()
-        result = subprocess.run(cmd, cwd=repo, stdout=stream, stderr=subprocess.STDOUT, timeout=300)
-        ms = (perf_counter_ns() - start) / 1e6
+    # Drain a pipe during the run, avoiding waitpid timeout polling in Python.
+    start = perf_counter_ns()
+    result = subprocess.run(cmd, cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
+    ms = (perf_counter_ns() - start) / 1e6
+    log.write_bytes(result.stdout)
     check_equal(f"{tool} left modified inputs", original, binaries(dll.parent))
     matches = SUMMARY.findall(log.read_text())
     if result.returncode or len(matches) != 1:
@@ -116,18 +123,22 @@ def cases(trx):
     return Counter((case_name(r.attrib["testName"]), r.attrib["outcome"]) for r in results)
 
 
-def audit(inputs, dest, original):
+def audit(inputs, dest, original, baseline=None):
     reports = {}
     counts = {}
     tests = {}
-    for tool in TOOLS:
-        _, counts[tool], reports[tool] = invoke(inputs, tool, dest / tool, original, True)
+    for tool in (*TOOLS, "previous") if baseline else TOOLS:
+        _, counts[tool], reports[tool] = invoke(inputs, tool, dest / tool, original, True, baseline)
         tests[tool] = cases(dest / tool / "tests.trx")
         check_equal(f"{tool} tests", counts["plain"], counts[tool])
         check_equal(f"{tool} test names and results", tests["plain"], tests[tool])
     repo, _, module = inputs
     stats = compare(repo, module, reports["coverlet"], reports["droplet"],
                     dest / "coverlet/coverage.json", dest / "droplet/branches.json")
+    if baseline:
+        previous = compare(repo, module, reports["coverlet"], reports["previous"],
+                           dest / "coverlet/coverage.json", dest / "previous/branches.json")
+        check_equal("previous Droplet coverage", stats, previous)
     stats["passed"], stats["skipped"] = counts["plain"]
     stats["test_cases_sha256"] = digest(tests["plain"])
     return stats, counts["plain"], reports["coverlet"]
@@ -140,6 +151,7 @@ def main():
     parser.add_argument("--reuse", action="store_true", help="reuse previously built, pinned checkouts in --work")
     parser.add_argument("--only", action="append", choices=PROJECTS, help="choose one or more suites")
     parser.add_argument("--rounds", type=int, default=12, help="rounds per suite, 0 to audit only")
+    parser.add_argument("--baseline", type=Path, help="also audit and time a previous Droplet executable")
     args = parser.parse_args()
     if args.rounds < 0:
         parser.error("--rounds must be nonnegative")
@@ -155,29 +167,34 @@ def main():
                 "droplet": output(DROPLET, "--version"), "coverlet": output("coverlet", "--version")}
     if not versions["coverlet"].startswith("6.0.4."):
         parser.error("install coverlet.console 6.0.4")
+    baseline = args.baseline.resolve() if args.baseline else None
+    if baseline:
+        versions["previous"] = output(baseline, "--version")
+    tools = (*TOOLS, "previous") if baseline else TOOLS
+    schedule = list(orders(tools))
     print(versions, flush=True)
     builds = {name: prepare(work, name, args.reuse) for name in (args.only or PROJECTS)}
     for repo, _, _ in builds.values():
         check_equal(f"{repo.name} SDK", versions["dotnet_sdk"], output("dotnet", "--version", cwd=repo))
     stats = {}
-    data = {"versions": versions, "rounds": args.rounds, "projects": stats}
+    data = {"versions": versions, "rounds": args.rounds, "order": "balanced", "projects": stats}
     with (args.out / "results.csv").open("x", newline="") as stream:
         csv_file = csv.writer(stream, lineterminator="\n")
         csv_file.writerow(["project", "round", "position", "tool", "milliseconds"])
         for name, inputs in builds.items():
             original = binaries(inputs[1].parent)
             print(f"{name} · auditing tests and coverage", flush=True)
-            record, expected, reference = audit(inputs, logs / name / "audit", original)
+            record, expected, reference = audit(inputs, logs / name / "audit", original, baseline)
             stats[name] = record
             record["commit"] = PROJECTS[name]["commit"]
             record["test_dll_sha256"] = original[inputs[1].name]
             record["module_dll_sha256"] = original[inputs[2] + ".dll"]
             print(f"{name} · {expected} passed/skipped, lines and branches {reference.totals}", flush=True)
             for i in range(args.rounds):
-                order = ORDERS[i % len(ORDERS)]
+                order = schedule[i % len(schedule)]
                 for pos, tool in enumerate(order, 1):
                     dest = logs / name / str(i + 1) / tool
-                    ms, counts, report = invoke(inputs, tool, dest, original, False)
+                    ms, counts, report = invoke(inputs, tool, dest, original, False, baseline)
                     check_equal(f"{dest} tests", expected, counts)
                     if report is not None:
                         check_equal(f"{dest} line hits", reference.lines, report.lines)

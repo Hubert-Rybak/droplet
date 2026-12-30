@@ -9,7 +9,8 @@ import subprocess
 import sys
 import tempfile
 from time import perf_counter_ns
-from xml.etree import ElementTree as ET
+
+from real.parity import check_equal, read_xml
 
 ROOT = Path(__file__).resolve().parents[1]
 os.chdir(ROOT)
@@ -52,10 +53,11 @@ def measure(work, dll, module, command, expected, rounds):
                     str(out), "--", *command],
         "coverlet": ["coverlet", target, "--target", "dotnet", "--targetargs",
                      subprocess.list2cmdline(plain[1:]), "--include", f"[{module}]*",
-                     "--format", "cobertura", "--output", str(out)],
+                     "--single-hit", "--format", "cobertura", "--output", str(out)],
     }
     names = list(commands)
     samples = {k: [] for k in names}
+    reference = None
     for i in range(rounds + 1):
         for name in names[i % 3:] + names[:i % 3]:
             out.unlink(missing_ok=True)
@@ -65,11 +67,12 @@ def measure(work, dll, module, command, expected, rounds):
             if result.returncode:
                 raise RuntimeError(result.stdout.decode(errors="replace"))
             if name != "plain":
-                doc = ET.parse(out).getroot()
-                counts = tuple(int(doc.attrib[k]) for k in
-                               ("lines-covered", "lines-valid", "branches-covered", "branches-valid"))
-                if counts != expected:
-                    raise ValueError(f"{work}/{name}: {counts} != {expected}")
+                report = read_xml(out, ROOT, module)
+                check_equal(f"{work}/{name} totals", expected, report.totals)
+                if reference is None:
+                    reference = report
+                check_equal(f"{work}/{name} lines", reference.lines, report.lines)
+                check_equal(f"{work}/{name} conditions", reference.conditions, report.conditions)
                 out.unlink()
             if i:
                 samples[name].append(elapsed)
@@ -82,6 +85,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rounds", type=int, default=9)
     args = parser.parse_args()
+    if args.rounds < 1:
+        parser.error("--rounds must be positive")
     print(platform.platform(), file=sys.stderr)
     for tool in ["dotnet", "coverlet", "dist/droplet"]:
         subprocess.run([tool, "--version"], check=True, stdout=sys.stderr)
