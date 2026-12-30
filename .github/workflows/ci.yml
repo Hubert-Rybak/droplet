@@ -37,6 +37,10 @@ jobs:
         run: |
           tar -C dist -czf droplet-linux-x64.tar.gz .
           sha256sum droplet-linux-x64.tar.gz > droplet-linux-x64.tar.gz.sha256
+          sha256sum -c droplet-linux-x64.tar.gz.sha256
+          mkdir "$RUNNER_TEMP/installed"
+          tar -xzf droplet-linux-x64.tar.gz -C "$RUNNER_TEMP/installed"
+          "$RUNNER_TEMP/installed/droplet" tests/Suite/bin/Release/net8.0/Suite.dll --include Ledger.dll --min-line 50 --min-branch 50
       - uses: actions/upload-artifact@v4
         with:
           name: droplet-linux-x64
