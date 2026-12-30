@@ -38,7 +38,8 @@ def exercise(config, work):
     report = work / "nested folder" / "report.xml"
     options = [dll, "--include", "Ledger.dll", "--output", report]
     cmd = ["--", "dotnet", "@target"]
-    run(*options, *cmd)
+    output = run(*options, "--show-missing", *cmd)
+    assert "missed lines: 8, 12" in output and "branches at: 7 (1/2 taken)" in output
     release = config == "Release"
     assert totals(report) == ((2, 4, 1, 2) if release else (4, 6, 1, 2))
     tree = ET.parse(report)
@@ -68,6 +69,13 @@ def exercise(config, work):
         run(*options, "--min-branch", "101", *cmd, expected=2)
         run(*options, "--include", "../Ledger.dll", *cmd, expected=2)
 
+        # Failure to publish cannot turn a failed test into a tool-specific exit status.
+        blocked = work / "not-a-directory"
+        blocked.write_text("unchanged")
+        run(dll, "--include", "Ledger.dll", "--output", blocked / "report.xml",
+            *cmd, "fail", expected=17)
+        assert blocked.read_text() == "unchanged"
+
         # Both invocations must be free to stage the same input at once.
         def one(i):
             path = work / f"{i}.xml"
@@ -86,6 +94,8 @@ def exercise(config, work):
         shutil.copytree(folder, copy)
         run(copy / "Runner.dll", "--include", "Ledger.dll", *cmd, cwd=work)
         assert totals(work / "coverage.cobertura.xml") == (2, 4, 1, 2)
+        shutil.copyfile(ROOT / "tests/Runner/bin/Debug/net8.0/Ledger.pdb", copy / "Ledger.pdb")
+        run(copy / "Runner.dll", "--include", "Ledger.dll", *cmd, expected=2)
         (copy / "Ledger.pdb").unlink()
         run(copy / "Runner.dll", "--include", "Ledger.dll", *cmd, expected=2)
 

@@ -28,6 +28,7 @@ priv struct Counts {
 
 priv struct Report {
     xml: str,
+    missing: str,
     total: Counts,
 }
 
@@ -66,15 +67,50 @@ priv fn merge(mut total: Counts, c: Counts) {
     total.taken += c.taken
 }
 
-priv fn emit_file(mut xml: str, doc: Document, rows: Map<u64, Counts>) -> Counts {
+priv fn add_range(mut text: str, first: u64, last: u64) {
+    if !text.is_empty() { text.push(", ") }
+    text.push("$first")
+    if last > first { text.push("-$last") }
+}
+
+// Keep line misses and partial decisions separate. A covered line can still
+// have untaken outcomes, including multiple decisions on the same line.
+priv fn describe_gaps(mut out: str, doc: Document, keys: Vec<u64>, rows: Map<u64, Counts>) {
+    let lines = ""
+    let branches = ""
+    let first: u64 = 0
+    let last: u64 = 0
+    for n in keys {
+        let c = rows.lookup(n) ?? Counts {}
+        if c.covered == 0 {
+            if n != last + 1 || first == 0 {
+                if first > 0 { add_range(mut lines, first, last) }
+                first = n
+            }
+            last = n
+        }
+        if c.taken < c.edges {
+            if !branches.is_empty() { branches.push(", ") }
+            branches.push("$n (${c.taken}/${c.edges} taken)")
+        }
+    }
+    if first > 0 { add_range(mut lines, first, last) }
+    if lines.is_empty() && branches.is_empty() { return }
+    out.push("${doc.module}  ${doc.path}\n")
+    if !lines.is_empty() { out.push("  missed lines: $lines\n") }
+    if !branches.is_empty() { out.push("  branches at: $branches\n") }
+}
+
+priv fn emit_file(mut xml: str, doc: Document, rows: Map<u64, Counts>, mut gaps: str, show: bool) -> Counts {
     let keys = rows.keys()
     keys.sort()
+    if show { describe_gaps(mut gaps, doc, keys, rows) }
     let c = Counts {}
     let lines = ""
     for n in keys {
         let row = rows.lookup(n) ?? Counts {}
         merge(mut c, row)
-        lines.push("          <line number=\"$n\" hits=\"${row.covered}\"")
+        lines.push("            <line number=\"$n\" hits=\"${row.covered}\"")
         if row.edges == 0 {
             lines.push(" branch=\"false\"/>\n")
         } else {
@@ -84,15 +120,15 @@ priv fn emit_file(mut xml: str, doc: Document, rows: Map<u64, Counts>) -> Counts
     }
     let path = escape(doc.path)
     let attrs = rates(c)
-    xml.push("      <class name=\"$path\" filename=\"$path\" $attrs>\n        <methods/>\n        <lines>\n")
+    xml.push("        <class name=\"$path\" filename=\"$path\" $attrs>\n          <methods/>\n          <lines>\n")
     xml.push(lines)
-    xml.push("        </lines>\n      </class>\n")
+    xml.push("          </lines>\n        </class>\n")
     c
 }
 
 // Each (module, document, line) counts once. Sequence point spans are inclusive.
 // A line with multiple points is covered if any runs. Edge identities stay distinct.
-priv fn summarize(data: Manifest, hits: Vec<u8>) -> Report fails { Problem } {
+priv fn summarize(data: Manifest, hits: Vec<u8>, show: bool = false) -> Report fails { Problem } {
     if hits.len() != data.probes.len() {
         fail Problem { message: "probe count and hit file disagree" }
     }
@@ -117,6 +153,7 @@ priv fn summarize(data: Manifest, hits: Vec<u8>) -> Report fails { Problem } {
         }
     }
     let classes = ""
+    let gaps = ""
     let total = Counts {}
     // The adapter groups documents by assembly, so each package is emitted once.
     let i: u64 = 0
@@ -125,7 +162,7 @@ priv fn summarize(data: Manifest, hits: Vec<u8>) -> Report fails { Problem } {
         let group = Counts {}
         let body = ""
         while i < tables.len() && data.files[i].module == module {
-            let c = emit_file(mut body, data.files[i], tables[i])
+            let c = emit_file(mut body, data.files[i], tables[i], mut gaps, show)
             merge(mut group, c)
             i += 1
         }
@@ -141,7 +178,7 @@ priv fn summarize(data: Manifest, hits: Vec<u8>) -> Report fails { Problem } {
     xml.push("  <sources><source>.</source></sources>\n  <packages>\n")
     xml.push(classes)
     xml.push("  </packages>\n</coverage>\n")
-    Report { xml: move xml, total }
+    Report { xml: move xml, missing: move gaps, total }
 }
 
 test "gates use exact counts, including the no-branch case" {
@@ -168,4 +205,15 @@ test "overlapping spans union their hits and preserve distinct edges" {
     assert report.xml.contains("A&amp;B.cs")
     assert report.xml.contains("50% (1/2)")
     assert !passes(report.total, 75, 51)
+}
+
+test "missing ranges preserve holes between executable lines" {
+    let rows: Map<u64, Counts> = Map.new()
+    rows.insert(1, Counts { lines: 1 })
+    rows.insert(2, Counts { lines: 1 })
+    rows.insert(4, Counts { lines: 1 })
+    rows.insert(5, Counts { lines: 1, covered: 1, edges: 2, taken: 1 })
+    let text = ""
+    describe_gaps(mut text, Document { module: "A", path: "B.cs" }, [1, 2, 4, 5], rows)
+    assert text == "A  B.cs\n  missed lines: 1-2, 4\n  branches at: 5 (1/2 taken)\n"
 }

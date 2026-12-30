@@ -10,6 +10,7 @@ Droplet 0.1.0   .NET coverage for CI
   --source-root PATH  Strip this PDB path prefix (default current directory)
   --min-line N        Require N percent line coverage (integer 0..100)
   --min-branch N      Require N percent branch coverage (integer 0..100)
+  --show-missing      Print missed line ranges and incomplete branches
   --help, --version
 
 Default command: dotnet vstest @target
@@ -22,6 +23,7 @@ priv struct Options {
     modules: Vec<str>,
     output: str,
     source: str,
+    missing: bool = false,
     lines: u64,
     branches: u64,
     command: Vec<str>,
@@ -52,6 +54,10 @@ priv fn parse(args: Vec<str>) -> Options fails { Problem } {
     while i < args.len() {
         let key = args[i].clone()
         i += 1
+        if key == "--show-missing" {
+            opts.missing = true
+            continue
+        }
         if key == "--" {
             opts.command.clear()
             let staged = false
@@ -136,11 +142,12 @@ priv fn publish(opts: Options, root: str, status: u8) -> u8 needs { std.sys.Fs, 
         }
     }
     let hits = std.sys.Fs.read("$root/hits")?
-    let report = summarize(data, hits)?
+    let report = summarize(data, hits, opts.missing)?
     if std.path.parent_view(opts.output) is .Some(dir) {
         if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
     }
     std.sys.Fs.write_atomic(opts.output, report.xml)?
+    if !report.missing.is_empty() { std.sys.Stdio.write_out(report.missing)? }
     std.sys.Stdio.write_out("droplet   ${summary(report.total)}   ${opts.output}\n")?
     if status != 0 { return status }
     if report.total.covered == 0 {
@@ -166,12 +173,18 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
         }
         run(parse(args)?)?
     } catch {
-        Problem { message } => { std.sys.Stdio.eprintln("droplet: $message")
-            2 },
-        std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("droplet: $path ($kind)")
-            2 },
-        std.Malformed { .. } => { std.sys.Stdio.eprintln("droplet: invalid probe map")
-            2 },
+        Problem { message } => {
+            std.sys.Stdio.eprintln("droplet: $message")
+            2
+        },
+        std.sys.IoError { kind, path } => {
+            std.sys.Stdio.eprintln("droplet: $path ($kind)")
+            2
+        },
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("droplet: invalid probe map")
+            2
+        },
     }
 }
 
