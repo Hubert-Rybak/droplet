@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/Hubert-Rybak/droplet/actions/workflows/ci.yml"><img src="https://github.com/Hubert-Rybak/droplet/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
-  <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/Blood-0.0.27-dc233e" alt="Blood 0.0.27"></a>
+  <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/Blood-0.0.28-dc233e" alt="Blood 0.0.28"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555" alt="MIT license"></a>
 </p>
 
@@ -200,11 +200,12 @@ Use a dedicated build directory. Droplet copies the directory tree, rejects syml
 
 ## Build from source
 
-Install the [.NET SDK 8.0.428](https://dotnet.microsoft.com/download/dotnet/8.0), Clang 16+ with LLD, the zlib development headers (`zlib1g-dev` on Ubuntu) and [Blood](https://blood-lang.org) 0.0.27. Blood is pre-alpha, so the compiler version matters. The [CI workflow](.github/workflows/ci.yml) verifies the compiler archive against its SHA-256 digest.
+Install the [.NET SDK 8.0.428](https://dotnet.microsoft.com/download/dotnet/8.0), Clang 16+ with LLD, the zlib development headers (`zlib1g-dev` on Ubuntu) and [Blood](https://blood-lang.org) 0.0.28. The [package manifest](package.blood) pins the compiler. [CI](.github/workflows/ci.yml) reads this pin and verifies the Linux archive against the published SHA-256 digest.
 
 ```bash
 git clone https://github.com/Hubert-Rybak/droplet.git
 cd droplet
+blood --version
 ./build.sh
 export PATH="$PWD/dist:$PATH"
 droplet --help
