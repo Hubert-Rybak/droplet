@@ -1,145 +1,145 @@
 workload,round,tool,milliseconds
-startup,1,droplet,178.876
-startup,1,coverlet,911.171
-startup,1,plain,64.282
-startup,2,coverlet,1594.710
-startup,2,plain,115.597
-startup,2,droplet,622.868
-startup,3,plain,102.671
-startup,3,droplet,151.574
-startup,3,coverlet,1401.870
-startup,4,droplet,287.745
-startup,4,coverlet,1200.030
-startup,4,plain,88.325
-startup,5,coverlet,1474.716
-startup,5,plain,83.371
-startup,5,droplet,154.217
-startup,6,plain,91.184
-startup,6,droplet,134.341
-startup,6,coverlet,1205.648
-startup,7,droplet,129.362
-startup,7,coverlet,1035.663
-startup,7,plain,81.630
-startup,8,coverlet,1259.608
-startup,8,plain,113.902
-startup,8,droplet,201.792
-startup,9,plain,112.170
-startup,9,droplet,128.464
-startup,9,coverlet,1003.180
-startup,10,droplet,111.746
-startup,10,coverlet,1220.204
-startup,10,plain,93.985
-startup,11,coverlet,1584.183
-startup,11,plain,99.691
-startup,11,droplet,173.040
-startup,12,plain,80.384
-startup,12,droplet,130.853
-startup,12,coverlet,1423.560
-20M calls,1,droplet,235.265
-20M calls,1,coverlet,1443.081
-20M calls,1,plain,260.176
-20M calls,2,coverlet,1227.468
-20M calls,2,plain,214.559
-20M calls,2,droplet,237.497
-20M calls,3,plain,167.306
-20M calls,3,droplet,376.171
-20M calls,3,coverlet,1740.828
-20M calls,4,droplet,599.568
-20M calls,4,coverlet,2388.431
-20M calls,4,plain,243.763
-20M calls,5,coverlet,2239.676
-20M calls,5,plain,148.004
-20M calls,5,droplet,319.997
-20M calls,6,plain,289.809
-20M calls,6,droplet,286.877
-20M calls,6,coverlet,1935.369
-20M calls,7,droplet,265.149
-20M calls,7,coverlet,1242.878
-20M calls,7,plain,81.486
-20M calls,8,coverlet,1044.089
-20M calls,8,plain,90.610
-20M calls,8,droplet,130.889
-20M calls,9,plain,99.205
-20M calls,9,droplet,191.459
-20M calls,9,coverlet,1339.444
-20M calls,10,droplet,310.839
-20M calls,10,coverlet,1514.800
-20M calls,10,plain,117.589
-20M calls,11,coverlet,1981.109
-20M calls,11,plain,149.267
-20M calls,11,droplet,157.608
-20M calls,12,plain,88.938
-20M calls,12,droplet,253.619
-20M calls,12,coverlet,3543.766
-1000 methods,1,droplet,354.216
-1000 methods,1,coverlet,1815.695
-1000 methods,1,plain,159.760
-1000 methods,2,coverlet,4339.621
-1000 methods,2,plain,263.777
-1000 methods,2,droplet,480.921
-1000 methods,3,plain,263.122
-1000 methods,3,droplet,881.832
-1000 methods,3,coverlet,1816.645
-1000 methods,4,droplet,340.169
-1000 methods,4,coverlet,3438.950
-1000 methods,4,plain,672.410
-1000 methods,5,coverlet,3828.863
-1000 methods,5,plain,423.861
-1000 methods,5,droplet,935.034
-1000 methods,6,plain,141.634
-1000 methods,6,droplet,397.177
-1000 methods,6,coverlet,2360.841
-1000 methods,7,droplet,384.957
-1000 methods,7,coverlet,2549.149
-1000 methods,7,plain,124.216
-1000 methods,8,coverlet,2392.213
-1000 methods,8,plain,177.422
-1000 methods,8,droplet,314.274
-1000 methods,9,plain,135.814
-1000 methods,9,droplet,398.907
-1000 methods,9,coverlet,2738.100
-1000 methods,10,droplet,226.158
-1000 methods,10,coverlet,2835.170
-1000 methods,10,plain,125.840
-1000 methods,11,coverlet,2105.123
-1000 methods,11,plain,166.023
-1000 methods,11,droplet,261.649
-1000 methods,12,plain,342.614
-1000 methods,12,droplet,405.369
-1000 methods,12,coverlet,1788.739
-xUnit,1,droplet,3514.068
-xUnit,1,coverlet,4202.164
-xUnit,1,plain,4337.070
-xUnit,2,coverlet,6094.181
-xUnit,2,plain,3569.020
-xUnit,2,droplet,3232.876
-xUnit,3,plain,2284.556
-xUnit,3,droplet,2284.643
-xUnit,3,coverlet,3497.510
-xUnit,4,droplet,3741.733
-xUnit,4,coverlet,5734.568
-xUnit,4,plain,4288.459
-xUnit,5,coverlet,6560.881
-xUnit,5,plain,4047.522
-xUnit,5,droplet,4279.062
-xUnit,6,plain,3183.537
-xUnit,6,droplet,3633.739
-xUnit,6,coverlet,5020.733
-xUnit,7,droplet,4124.192
-xUnit,7,coverlet,4401.904
-xUnit,7,plain,4518.864
-xUnit,8,coverlet,6320.848
-xUnit,8,plain,3060.516
-xUnit,8,droplet,5141.521
-xUnit,9,plain,4465.469
-xUnit,9,droplet,4237.136
-xUnit,9,coverlet,5539.740
-xUnit,10,droplet,5722.980
-xUnit,10,coverlet,5425.136
-xUnit,10,plain,3261.155
-xUnit,11,coverlet,7834.978
-xUnit,11,plain,4956.000
-xUnit,11,droplet,3553.299
-xUnit,12,plain,5085.555
-xUnit,12,droplet,4317.291
-xUnit,12,coverlet,4566.312
+startup,1,droplet,105.541
+startup,1,coverlet,902.301
+startup,1,plain,138.486
+startup,2,coverlet,844.362
+startup,2,plain,66.445
+startup,2,droplet,135.428
+startup,3,plain,102.131
+startup,3,droplet,173.703
+startup,3,coverlet,728.643
+startup,4,droplet,86.786
+startup,4,coverlet,778.429
+startup,4,plain,77.600
+startup,5,coverlet,899.019
+startup,5,plain,59.994
+startup,5,droplet,268.117
+startup,6,plain,69.068
+startup,6,droplet,138.694
+startup,6,coverlet,907.450
+startup,7,droplet,104.610
+startup,7,coverlet,829.321
+startup,7,plain,80.566
+startup,8,coverlet,1042.771
+startup,8,plain,74.104
+startup,8,droplet,118.541
+startup,9,plain,53.333
+startup,9,droplet,150.113
+startup,9,coverlet,942.145
+startup,10,droplet,181.887
+startup,10,coverlet,1077.838
+startup,10,plain,69.165
+startup,11,coverlet,895.595
+startup,11,plain,89.372
+startup,11,droplet,150.026
+startup,12,plain,90.869
+startup,12,droplet,156.837
+startup,12,coverlet,713.456
+20M calls,1,droplet,134.543
+20M calls,1,coverlet,998.276
+20M calls,1,plain,96.028
+20M calls,2,coverlet,936.052
+20M calls,2,plain,89.474
+20M calls,2,droplet,168.303
+20M calls,3,plain,110.941
+20M calls,3,droplet,140.677
+20M calls,3,coverlet,1075.668
+20M calls,4,droplet,176.797
+20M calls,4,coverlet,814.872
+20M calls,4,plain,93.533
+20M calls,5,coverlet,1069.367
+20M calls,5,plain,82.204
+20M calls,5,droplet,135.871
+20M calls,6,plain,93.819
+20M calls,6,droplet,126.058
+20M calls,6,coverlet,968.154
+20M calls,7,droplet,200.044
+20M calls,7,coverlet,933.334
+20M calls,7,plain,102.060
+20M calls,8,coverlet,1022.169
+20M calls,8,plain,88.900
+20M calls,8,droplet,137.683
+20M calls,9,plain,110.888
+20M calls,9,droplet,182.205
+20M calls,9,coverlet,1119.724
+20M calls,10,droplet,115.919
+20M calls,10,coverlet,959.005
+20M calls,10,plain,114.273
+20M calls,11,coverlet,920.128
+20M calls,11,plain,80.903
+20M calls,11,droplet,106.093
+20M calls,12,plain,79.031
+20M calls,12,droplet,120.959
+20M calls,12,coverlet,1081.526
+1000 methods,1,droplet,160.912
+1000 methods,1,coverlet,1404.777
+1000 methods,1,plain,114.556
+1000 methods,2,coverlet,1082.671
+1000 methods,2,plain,284.918
+1000 methods,2,droplet,173.377
+1000 methods,3,plain,81.817
+1000 methods,3,droplet,210.787
+1000 methods,3,coverlet,1079.765
+1000 methods,4,droplet,225.527
+1000 methods,4,coverlet,1439.395
+1000 methods,4,plain,76.360
+1000 methods,5,coverlet,1077.188
+1000 methods,5,plain,109.539
+1000 methods,5,droplet,378.413
+1000 methods,6,plain,137.751
+1000 methods,6,droplet,236.660
+1000 methods,6,coverlet,998.904
+1000 methods,7,droplet,216.671
+1000 methods,7,coverlet,1174.756
+1000 methods,7,plain,84.300
+1000 methods,8,coverlet,1259.850
+1000 methods,8,plain,80.815
+1000 methods,8,droplet,172.860
+1000 methods,9,plain,85.591
+1000 methods,9,droplet,175.146
+1000 methods,9,coverlet,1361.085
+1000 methods,10,droplet,180.166
+1000 methods,10,coverlet,1040.628
+1000 methods,10,plain,97.164
+1000 methods,11,coverlet,1519.093
+1000 methods,11,plain,82.301
+1000 methods,11,droplet,194.111
+1000 methods,12,plain,106.776
+1000 methods,12,droplet,225.516
+1000 methods,12,coverlet,1351.182
+xUnit,1,droplet,2279.232
+xUnit,1,coverlet,2838.888
+xUnit,1,plain,2099.324
+xUnit,2,coverlet,3398.999
+xUnit,2,plain,2307.711
+xUnit,2,droplet,2985.128
+xUnit,3,plain,2302.679
+xUnit,3,droplet,2756.146
+xUnit,3,coverlet,2911.652
+xUnit,4,droplet,2608.713
+xUnit,4,coverlet,2825.906
+xUnit,4,plain,1452.914
+xUnit,5,coverlet,2423.646
+xUnit,5,plain,2145.840
+xUnit,5,droplet,1829.397
+xUnit,6,plain,2249.485
+xUnit,6,droplet,2645.989
+xUnit,6,coverlet,3134.289
+xUnit,7,droplet,2520.397
+xUnit,7,coverlet,2724.642
+xUnit,7,plain,2055.668
+xUnit,8,coverlet,3334.951
+xUnit,8,plain,2327.981
+xUnit,8,droplet,2251.765
+xUnit,9,plain,1911.381
+xUnit,9,droplet,2011.577
+xUnit,9,coverlet,2534.494
+xUnit,10,droplet,1789.599
+xUnit,10,coverlet,3070.644
+xUnit,10,plain,1561.148
+xUnit,11,coverlet,3265.210
+xUnit,11,plain,2494.666
+xUnit,11,droplet,2208.587
+xUnit,12,plain,2256.624
+xUnit,12,droplet,2391.001
+xUnit,12,coverlet,2957.973

@@ -123,19 +123,19 @@ Use `--timings` to investigate a slow CI job. Preparation includes framework dis
 
 Droplet 0.3.0 and Coverlet Console 6.0.4 agreed on every hit and miss across **12,190 executable lines and 13,387 branch outcomes** in 345 files. VSTest reported 5,580 passes and five skips per configuration. The audit also matched the original IL offsets and paths of all outcomes, including the 57 that Coverlet omits from per-line XML annotations.
 
-On **AutoMapper**, the median full run dropped from 14.01 s to 12.05 s. Droplet 0.3.0 beat 0.2.0 in 16 of 24 rounds. The comparison with Coverlet was closer than the medians suggest. Each tool finished first in 12 of their 24 pairings.
+Droplet 0.3.0 took **5.0% to 25.2% less time than Coverlet** by median across the five suites. On **AutoMapper**, the median was 8.71 s, down from 10.11 s with Droplet 0.2.0. The new version finished ahead of Coverlet in 17 of 24 rounds.
 
-On **MediatR**, the median fell by just 0.25 s. Droplet 0.3.0 beat 0.2.0 in 13 of 24 rounds. The clearest gain came [before the tests started](#what-changed-in-030).
+On **MediatR**, the median was 24.35 s with Droplet 0.3.0 and 25.64 s with Coverlet. The difference between Droplet versions was small. The clearest gain came [before the tests started](#what-changed-in-030), where preparation fell from 574 ms to 87 ms.
 
 | Project | Lines | Branches | 0.2.0 | 0.3.0 | Coverlet | vs 0.2.0 | vs Coverlet |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 3,600/3,811 | 2,049/2,234 | 14.01 s | 12.05 s | 13.71 s | -13.9% | -12.1% |
-| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 560/623 | 274/364 | 37.78 s | 37.53 s | 40.90 s | -0.7% | -8.2% |
-| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 167/408 | 230/246 | 7.11 s | 6.83 s | 8.60 s | -4.0% | -20.6% |
-| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 3,812/4,062 | 5,504/7,705 | 16.36 s | 15.17 s | 19.31 s | -7.2% | -21.4% |
-| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/9e8073d8b502fbc91697d3cdb25b97a23d71a6c4) | 2,472/3,286 | 2,334/2,838 | 15.85 s | 13.60 s | 17.79 s | -14.2% | -23.6% |
+| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 3,600/3,811 | 2,049/2,234 | 10.11 s | 8.71 s | 10.42 s | -13.8% | -16.5% |
+| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 560/623 | 274/364 | 24.20 s | 24.35 s | 25.64 s | +0.6% | -5.0% |
+| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 167/408 | 230/246 | 4.04 s | 3.25 s | 4.34 s | -19.6% | -25.2% |
+| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 3,812/4,062 | 5,504/7,705 | 11.26 s | 10.50 s | 12.89 s | -6.8% | -18.6% |
+| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/9e8073d8b502fbc91697d3cdb25b97a23d71a6c4) | 2,472/3,286 | 2,334/2,838 | 10.67 s | 9.61 s | 12.22 s | -9.9% | -21.4% |
 
-Lines and branches show covered / total for all collectors. Times are **medians of 24 complete runs** on a shared Linux x64 worker with .NET 8.0.34. The version numbers refer to Droplet. The last two columns show how much more or less time 0.3.0 took against each reference. Negative means faster. Each round included plain VSTest and all three coverage runs in a different order.
+Lines and branches show covered / total for all collectors. Times are **medians of 24 complete runs** on a shared Linux x64 worker with .NET 8.0.34. Both Droplet versions were built with Blood 0.0.28. The last two columns show how much more or less time 0.3.0 took against each reference. Negative means faster. Percentages use unrounded medians. Each round included plain VSTest and all three coverage runs in a different order.
 
 ### What changed in 0.3.0
 
@@ -143,8 +143,8 @@ The IL adapter now starts as a native executable, buffers portable symbols and b
 
 | Preparation only | Stores before → after | 0.2.0 | 0.3.0 | Change |
 | --- | ---: | ---: | ---: | ---: |
-| AutoMapper | 6,460 → 5,315 | 1,685 ms | 463 ms | −72.5% |
-| MediatR | 1,055 → 839 | 1,007 ms | 230 ms | −77.2% |
+| AutoMapper | 6,460 → 5,315 | 1,073 ms | 284 ms | −73.5% |
+| MediatR | 1,055 → 839 | 574 ms | 87 ms | −84.9% |
 
 The separate preparation benchmark measures staging and instrumentation. In all 120 pairs across the five suites, 0.3.0 finished this work sooner. Removing the storage metadata left byte-for-byte identical logical probe maps. Test execution accounts for most of a full run. Use `--timings` to see that split on your runner.
 
@@ -166,10 +166,10 @@ Every timed XML report was checked for matching totals, source-line hits and per
 
 | Workload | Plain | Droplet | Coverlet | Time saved vs Coverlet |
 | --- | ---: | ---: | ---: | ---: |
-| startup | 92.6 ms | 152.9 ms | 1,239.9 ms | 87.7% |
-| 20M calls | 148.6 ms | 259.4 ms | 1,627.8 ms | 84.1% |
-| 1000 methods | 171.7 ms | 391.1 ms | 2,470.7 ms | 84.2% |
-| xUnit | 4,168.0 ms | 3,933.0 ms | 5,482.4 ms | 28.3% |
+| startup | 75.9 ms | 144.4 ms | 897.3 ms | 83.9% |
+| 20M calls | 93.7 ms | 136.8 ms | 983.2 ms | 86.1% |
+| 1000 methods | 91.4 ms | 202.4 ms | 1,217.3 ms | 83.4% |
+| xUnit | 2,197.7 ms | 2,335.1 ms | 2,934.8 ms | 20.4% |
 
 These are median wall times across 12 recorded runs per tool after one warm-up. These fixtures measure the full CLI, including the target process and writing Cobertura. The harness checked every line hit and per-line branch count.
 
@@ -200,9 +200,10 @@ Use a dedicated build directory. Droplet copies the directory tree, rejects syml
 
 ## Build from source
 
-Install the [.NET SDK 8.0.428](https://dotnet.microsoft.com/download/dotnet/8.0), Clang 16+ with LLD, the zlib development headers (`zlib1g-dev` on Ubuntu) and [Blood](https://blood-lang.org) 0.0.28. The [package manifest](package.blood) pins the compiler. [CI](.github/workflows/ci.yml) reads this pin and verifies the Linux archive against the published SHA-256 digest.
+Install the [.NET SDK 8.0.428](https://dotnet.microsoft.com/download/dotnet/8.0), Clang 16+ with LLD, the zlib development headers (`zlib1g-dev` on Ubuntu) and [Blood](https://blood-lang.org). The [package manifest](package.blood) pins [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28). [CI](.github/workflows/ci.yml) reads this pin and verifies the Linux archive against the published SHA-256 digest.
 
 ```bash
+blood toolchain install 0.0.28
 git clone https://github.com/Hubert-Rybak/droplet.git
 cd droplet
 blood --version

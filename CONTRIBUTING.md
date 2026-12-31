@@ -16,6 +16,12 @@ The last check runs a small [fixture](tests/Decisions/Prices.cs) in Debug and Re
 
 For a bug report, include the SDK version, Debug or Release configuration, PDB kind, a small source example and the command you ran. Describe the lines or outcomes you expected to hit. Remove private paths and proprietary code before sharing a report.
 
+## Blood toolchain
+
+The compiler version lives in [package.blood](package.blood). To test an upgrade, install the release with `blood toolchain install <version>` and run `blood toolchain use <version>` in the repository. Review the migration suggested by `blood rewrite --from <old> --to <version>` before editing the source.
+
+Update the Linux x86-64 archive digest in [CI](.github/workflows/ci.yml) from the release’s `SHA256SUMS.txt`, check the runtime license in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES) and update the README. Keep each benchmark tied to the compiler that produced its binaries.
+
 ## Native adapter
 
 The source build pins SDK 8.0.428 because the implicit Native AOT compiler and linker packages in [the lock file](adapter/packages.lock.json) track the SDK. When upgrading .NET, update the SDK in `global.json` and CI together, regenerate the lock file with `dotnet restore adapter --force-evaluate`, then rerun the comparison. The distributed adapter is a standalone executable. Droplet uses `dotnet --list-runtimes` to locate .NET 8 framework metadata for resolving the input assemblies.
