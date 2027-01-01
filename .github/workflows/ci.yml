@@ -7,7 +7,7 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
@@ -15,15 +15,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.428
+          dotnet-version: |
+            8.0.428
+            10.0.405
       - name: Install the Blood version pinned in package.blood
         run: |
           version=$(awk -F'"' '$1 ~ /^[[:space:]]*toolchain:/ { print $2 }' package.blood)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 "https://github.com/anomalyco/blood/releases/download/v$version/blood-$version-linux-x86_64.tar.gz" -o blood.tar.gz
-          # Linux x86-64 digest from the v0.0.28 release's SHA256SUMS.txt.
-          echo "6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b  blood.tar.gz" | sha256sum -c -
+          # Linux x86-64 digest from the v0.0.29 release's SHA256SUMS.txt.
+          echo "9b79537d6096747979ea1d63d92a14aacd4a041ab8e1b4c6e8e74329ab421083  blood.tar.gz" | sha256sum -c -
           mkdir toolchain
           tar -xzf blood.tar.gz -C toolchain
           echo "$PWD/toolchain" >> "$GITHUB_PATH"
@@ -36,10 +38,31 @@ jobs:
           ./build.sh
       - name: Verify instrumented Debug, Release and xUnit runs
         run: python3 tests/integration.py
-      - name: Compare line hits and branch outcomes with Coverlet
+      - name: Compare .NET 8 line hits and branch outcomes with Coverlet 6 and 10
         run: |
-          dotnet tool install --tool-path "$RUNNER_TEMP/compare" coverlet.console --version 6.0.4
-          PATH="$RUNNER_TEMP/compare:$PATH" python3 tests/compare.py
+          for version in 6.0.4 10.0.0 10.0.1 10.1.0 10.1.1; do
+            ref="$RUNNER_TEMP/compare8-$version"
+            dotnet tool install --tool-path "$ref" coverlet.console --version "$version" --framework net8.0
+            PATH="$ref:$PATH" python3 tests/compare.py
+          done
+      - name: Verify the same CLI against Coverlet 10 Console and XPlat
+        run: |
+          cd tests/net10
+          dotnet tool install --tool-path "$RUNNER_TEMP/compare10" coverlet.console --version 10.1.1 --framework net10.0
+          PATH="$RUNNER_TEMP/compare10:$PATH" python3 verify.py
+      - name: Exercise all four .NET 10 benchmark fixtures
+        run: |
+          PATH="$RUNNER_TEMP/compare10:$PATH" python3 benchmarks/run.py --rounds 1 > "$RUNNER_TEMP/fixtures.csv"
+          python3 benchmarks/summary.py < "$RUNNER_TEMP/fixtures.csv"
+      - name: Check published benchmark inputs, samples and charts
+        run: |
+          python3 benchmarks/summary.py < benchmarks/results.csv
+          python3 benchmarks/real/summary.py --matrix
+          python3 benchmarks/real/profile.py
+          for directory in benchmarks/real benchmarks/real/net8; do
+            python3 benchmarks/real/summary.py "$directory"
+            python3 benchmarks/real/chart.py "$directory/results.csv" | cmp - "$directory/timings.svg"
+          done
       - name: Package the CLI
         run: |
           tar -C dist -czf droplet-linux-x64.tar.gz .
@@ -48,6 +71,8 @@ jobs:
           mkdir "$RUNNER_TEMP/installed"
           tar -xzf droplet-linux-x64.tar.gz -C "$RUNNER_TEMP/installed"
           "$RUNNER_TEMP/installed/droplet" tests/Suite/bin/Release/net8.0/Suite.dll --include Ledger.dll --min-line 50 --min-branch 50
+          cd tests/net10
+          "$RUNNER_TEMP/installed/droplet" Suite/bin/Release/net10.0/ModernTests.dll --settings coverage.runsettings --min-line 50 --min-branch 50
       - uses: actions/upload-artifact@v4
         with:
           name: droplet-linux-x64

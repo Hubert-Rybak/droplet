@@ -1,9 +1,10 @@
 namespace droplet
 
 priv const HELP: str = """
-Droplet 0.3.0   .NET coverage for CI
+Droplet 0.4.0   .NET coverage for CI
 
   droplet TEST.dll --include PRODUCT.dll [options] [-- COMMAND @target ...]
+  droplet TEST.dll --settings FILE [options] [-- COMMAND @target ...]
 
   --include NAME      DLL beside TEST.dll to instrument (repeatable)
   --output PATH       Cobertura XML (default coverage.cobertura.xml)
@@ -11,12 +12,16 @@ Droplet 0.3.0   .NET coverage for CI
   --min-line N        Require N percent line coverage (integer 0..100)
   --min-branch N      Require N percent branch coverage (integer 0..100)
   --branch-mode MODE  coverlet (default) or edge for direct path probes
+  --coverlet-version V  Use Coverlet 10.0.0, 10.0.1, 10.1.0 or 10.1.1 rules
+  --settings FILE     Apply Coverlet 10 XPlat filters from a .runsettings file
   --branch-report FILE  Also write per-outcome JSON with original IL offsets
   --show-missing      Print missed line ranges and incomplete branches
   --timings           Show preparation, command and report times on stderr
   --help, --version
 
-Default command: dotnet vstest @target
+By default .NET 8 uses Coverlet 6 rules and .NET 10 uses 10.1.1 rules.
+With --settings, DLLs are discovered beside TEST.dll unless --include is given.
+Default command: dotnet vstest @target (applies TestCaseFilter from --settings)
 Each standalone @target becomes the absolute path of the staged test DLL.
 Exit: 0 pass, 2 tool error, 3 coverage below minimum, or the test exit code.
 """
@@ -30,6 +35,9 @@ priv struct Options {
     timings: bool = false,
     mode: str = "coverlet",
     detail: str = "",
+    settings: str = "",
+    coverlet: str = "",
+    custom: bool = false,
     lines: u64,
     branches: u64,
     command: Vec<str>,
@@ -69,6 +77,7 @@ priv fn parse(args: Vec<str>) -> Options fails { Problem } {
             continue
         }
         if key == "--" {
+            opts.custom = true
             opts.command.clear()
             let staged = false
             for j in i..args.len() {
@@ -84,6 +93,16 @@ priv fn parse(args: Vec<str>) -> Options fails { Problem } {
         match key {
             "--include" => opts.modules.push(args[i].clone()),
             "--branch-mode" => opts.mode = args[i].clone(),
+            "--coverlet-version" => {
+                if args[i] != "10.0.0" && args[i] != "10.0.1" && args[i] != "10.1.0" && args[i] != "10.1.1" {
+                    fail Problem { message: "--coverlet-version must be 10.0.0, 10.0.1, 10.1.0 or 10.1.1" }
+                }
+                opts.coverlet = args[i].clone()
+            },
+            "--settings" => {
+                if args[i].is_empty() { fail Problem { message: "expected a runsettings path" } }
+                opts.settings = args[i].clone()
+            },
             "--branch-report" => {
                 if args[i].is_empty() { fail Problem { message: "expected a branch report path" } }
                 opts.detail = args[i].clone()
@@ -105,7 +124,12 @@ priv fn parse(args: Vec<str>) -> Options fails { Problem } {
     if opts.output.ends_with(".dll") || opts.output.ends_with(".pdb") || opts.output.is_empty() {
         fail Problem { message: "expected a report path, got '${opts.output}'" }
     }
-    if opts.modules.is_empty() { fail Problem { message: "select at least one DLL with --include" } }
+    if opts.settings.is_empty() && opts.modules.is_empty() {
+        fail Problem { message: "select a DLL with --include or supply --settings" }
+    }
+    if opts.mode == "edge" && (!opts.settings.is_empty() || !opts.coverlet.is_empty()) {
+        fail Problem { message: "--settings and --coverlet-version require Coverlet branch mode" }
+    }
     opts
 }
 
@@ -121,29 +145,19 @@ priv fn launch(program: str, move args: Vec<str>) -> u8 needs { std.sys.Process 
     }
 }
 
-// Ask the active dotnet host for the framework directory. The native
-// adapter needs CoreCLR metadata for references and has no runtime of its own.
-priv fn framework_dir(listing: str) -> str fails { Problem } {
-    let dir = ""
-    for line in listing.lines() {
-        let parts = line.splitn(" ", 3)
-        if parts.len() != 3 || parts[0] != "Microsoft.NETCore.App" || !parts[1].starts_with("8.0.") {
-            continue
-        }
-        let base = parts[2].trim()
-        if base.starts_with("[") && base.ends_with("]") && base.len() > 2 {
-            dir = std.path.join(base[1..base.len() - 1], parts[1])
-        }
-    }
-    if dir.is_empty() { fail Problem { message: "expected .NET 8 on PATH" } }
-    dir
-}
-
 priv fn run(opts: Options) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock }
     fails { std.sys.IoError, std.Malformed, Problem } {
-    if !opts.detail.is_empty() {
+    if !opts.detail.is_empty() || !opts.settings.is_empty() {
         let cwd = std.sys.Fs.resolve(".")?
-        if std.path.normalize(std.path.join(cwd, opts.detail)) == std.path.normalize(std.path.join(cwd, opts.output)) {
+        let output = std.path.normalize(std.path.join(cwd, opts.output))
+        let detail = std.path.normalize(std.path.join(cwd, opts.detail))
+        if !opts.settings.is_empty() {
+            let settings = std.path.normalize(std.path.join(cwd, opts.settings))
+            if settings == output || settings == detail {
+                fail Problem { message: "report paths must differ from --settings" }
+            }
+        }
+        if !opts.detail.is_empty() && detail == output {
             fail Problem { message: "expected a separate branch report path" }
         }
     }
@@ -155,8 +169,11 @@ priv fn run(opts: Options) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Proces
     let home = std.path.parent(exe) catch { NotFound => "." }
     let host = std.sys.command("dotnet")
     host.args = ["--list-runtimes"]
-    let runtime = framework_dir(std.sys.Process.run_status(host)?.stdout)?
-    let prep: Vec<str> = [root.clone(), opts.target.clone(), opts.mode.clone(), move runtime]
+    // The adapter selects metadata using the target, independent of the SDK
+    // running in our working directory. Pass the listing as one argument.
+    let listing = std.sys.Process.run_status(host)?.stdout
+    let prep: Vec<str> = [root.clone(), opts.target.clone(), opts.mode.clone(),
+        move listing, opts.settings.clone(), opts.coverlet.clone()]
     for name in opts.modules { prep.push(name.clone()) }
     if launch("$home/droplet-il", move prep)? != 0 { return 2 }
 
@@ -164,6 +181,10 @@ priv fn run(opts: Options) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Proces
     let args: Vec<str> = []
     for i in 1..opts.command.len() {
         args.push(if opts.command[i] == "@target" { "$root/app/$file" } else { opts.command[i].clone() })
+    }
+    if !opts.custom && !opts.settings.is_empty() {
+        let filter = std.sys.Fs.read_text("$root/filter")?
+        if !filter.is_empty() { args.push("--TestCaseFilter:$filter") }
     }
     let ready = std.sys.Clock.now()
     let status = launch(opts.command[0], move args)?
@@ -231,7 +252,7 @@ pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.St
             return 0
         }
         if args.len() == 1 && args[0] == "--version" {
-            std.sys.Stdio.write_out("droplet 0.3.0\n")?
+            std.sys.Stdio.write_out("droplet 0.4.0\n")?
             return 0
         }
         run(parse(args)?)?
@@ -259,7 +280,10 @@ test "options stop at the command boundary" {
     assert o.command[2] == "--min-line"
 }
 
-test "resolve the installed .NET 8 framework with a spaced root" {
-    let list = "Microsoft.NETCore.App 8.0.4 [/opt/a b]\nMicrosoft.NETCore.App 8.0.34 [/opt/a b]\nMicrosoft.NETCore.App 9.0.1 [/opt/c]\n"
-    assert framework_dir(list)? == "/opt/a b/8.0.34"
+test "settings select assemblies unless an explicit list narrows the run" {
+    let auto = parse(["Tests.dll", "--settings", "ci.runsettings"])?
+    assert auto.settings == "ci.runsettings" && auto.modules.is_empty() && !auto.custom
+    let custom = parse(["Tests.dll", "--include", "A.dll", "--settings", "ci.runsettings",
+        "--", "dotnet", "vstest", "@target"])?
+    assert custom.modules.len() == 1 && custom.custom
 }

@@ -7,8 +7,8 @@ from pathlib import Path
 from statistics import median
 import sys
 
-TOOLS = [("plain", "Plain VSTest", "#bac6d8"), ("previous", "Droplet 0.2.0", "#afa6ff"),
-         ("droplet", "Droplet 0.3.0", "#ff7179"), ("coverlet", "Coverlet", "#5fd3c4")]
+TOOLS = [("plain", "Plain VSTest", "#bac6d8"),
+         ("droplet", "Droplet", "#ff7179"), ("coverlet", "Coverlet", "#5fd3c4")]
 TICK = "#96a6bd"
 PAPER = "#101620"
 TEXT = "#f3f5f8"
@@ -67,8 +67,10 @@ def chart(samples, versions):
         for i, (tool, title, color) in enumerate(tools):
             cy = y + 55 + i * 39
             values = runs[tool]
-            if tool in ("previous", "droplet") and tool in versions:
+            if tool == "droplet" and tool in versions:
                 title = versions[tool].capitalize()
+            elif tool == "coverlet" and tool in versions:
+                title = "Coverlet " + ".".join(versions[tool].split(".")[:3])
             label(236, cy + 6, title, 18, color, 700)
             label(1146, cy + 6, f"{median(values):.2f} s", 19, TEXT, 700, "end")
             rule(LEFT, cy, RIGHT, cy, "#263240")

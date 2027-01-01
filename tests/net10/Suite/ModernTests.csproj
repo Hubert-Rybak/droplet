@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsTestProject>true</IsTestProject>
+    <CollectorVersion Condition="'$(CollectorVersion)' == ''">10.1.1</CollectorVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Suite/DecisionTests.cs" Link="DecisionTests.cs" />
+    <ProjectReference Include="../Rules/Rules.csproj" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+    <PackageReference Include="coverlet.collector" Version="$(CollectorVersion)" PrivateAssets="all" />
+  </ItemGroup>
+</Project>

@@ -1,4 +1,5 @@
 using System.IO.MemoryMappedFiles;
+using System.Runtime;
 using Mono.Cecil;
 using Mono.Cecil.Cil;
 using Mono.Cecil.Rocks;
@@ -9,81 +10,71 @@ try
     var root = args[0];
     var target = Path.GetFullPath(args[1]);
     if (!File.Exists(target)) throw new FileNotFoundException($"Missing target {target}");
-    var stage = Path.Combine(root, "app");
-    CopyTree(new DirectoryInfo(Path.GetDirectoryName(target)!), stage, root);
-
-    var hits = Path.Combine(root, "hits");
     using var resolver = new DefaultAssemblyResolver();
-    resolver.AddSearchDirectory(stage);
-    // The native adapter has no CoreCLR installation directory of its own.
-    resolver.AddSearchDirectory(args[3]);
-    bool direct = args[2] switch
-    {
-        "edge" => true,
-        "coverlet" => false,
-        _ => throw new ArgumentException("Expected branch mode coverlet or edge")
-    };
-    var probes = new ProbeMap(direct);
-    foreach (var name in args.Skip(4).Distinct(StringComparer.Ordinal))
-    {
-        if (Path.GetFileName(name) != name || !name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException($"Expected a DLL filename, got {name}");
-        var path = Path.Combine(stage, name);
-        using var module = ModuleDefinition.ReadModule(path, new ReaderParameters {
-            InMemory = true, AssemblyResolver = resolver
-        });
-        // Use the portable readers directly. Buffer the external PDB once so
-        // random symbol lookups do not keep seeking and refilling a file stream.
-        var embedded = module.GetDebugHeader().Entries.Any(e => e.Directory.Type == ImageDebugType.EmbeddedPortablePdb);
-        using var pdb = embedded ? null : new MemoryStream(File.ReadAllBytes(Path.ChangeExtension(path, ".pdb")), false);
-        module.ReadSymbols(embedded
-            ? new EmbeddedPortablePdbReaderProvider().GetSymbolReader(module, path)
-            : new PortablePdbReaderProvider().GetSymbolReader(module, pdb!));
-        if (!module.Attributes.HasFlag(ModuleAttributes.ILOnly))
-            throw new NotSupportedException($"Expected an IL-only assembly: {name}");
-        // CoreCLR binds by identity without verifying strong-name signatures.
-        // Retain the public key for references and InternalsVisibleTo. Changing
-        // IL invalidates the signature, so mark only this disposable copy unsigned.
-        module.Attributes &= ~ModuleAttributes.StrongNameSigned;
-        if (Excluded(module) || Excluded(module.Assembly))
-            throw new InvalidOperationException($"{name} excludes coverage");
+    var stage = Path.Combine(root, "app");
+    var source = Path.GetDirectoryName(target)!;
+    resolver.AddSearchDirectory(source);
+    var major = Frameworks.Configure(resolver, target, args[3]);
+    bool direct = args[2] == "edge";
+    bool modern = !direct && (major == 10 || args[4].Length != 0 || args[5].Length != 0);
+    var profile = modern ? new CoverletProfile(args[4], args[5]) : null;
+    if (profile != null && args[4].Length != 0)
+        File.WriteAllText(Path.Combine(root, "filter"), profile.TestFilter);
 
-        var first = probes.Count;
-        var field = InstallBuffer(module, hits);
-
-        // An excluded async/iterator method runs in its generated state machine.
-        var excludedMachines = module.GetTypes().SelectMany(t => t.Methods)
-            .Where(m => Excluded(m) || SkipType(m.DeclaringType))
-            .SelectMany(m => m.CustomAttributes)
-            .Where(a => a.AttributeType.FullName is
-                "System.Runtime.CompilerServices.AsyncStateMachineAttribute" or
-                "System.Runtime.CompilerServices.IteratorStateMachineAttribute" or
-                "System.Runtime.CompilerServices.AsyncIteratorStateMachineAttribute")
-            .Select(a => ((TypeReference)a.ConstructorArguments[0].Value).FullName).ToHashSet();
-        var plans = new List<MethodPlan>();
-        foreach (var type in module.GetTypes())
-        {
-            if (excludedMachines.Contains(type.FullName) || SkipType(type)) continue;
-            foreach (var method in type.Methods.OrderBy(m => m.IsConstructor))
-            {
-                if (!method.HasBody || !method.DebugInformation.HasSequencePoints || Excluded(method)) continue;
-                if (type.Properties.Any(p => (p.GetMethod == method || p.SetMethod == method) && Excluded(p))) continue;
-                if (method.IsConstructor && Branches.Generated(method)) continue;
-                method.Body.SimplifyMacros();
-                var points = method.DebugInformation.GetSequencePointMapping();
-                plans.Add(new MethodPlan(method, points, Branches.Find(method, points, direct)));
-            }
-        }
-        var projection = new Projection(plans, direct);
-        foreach (var plan in plans)
-            Rewrite(plan, field, probes, name, direct, projection);
-        if (first == probes.Count) throw new InvalidDataException($"No visible sequence points in {name}");
-        module.Write(path, new WriterParameters {
-            WriteSymbols = true,
-            SymbolWriterProvider = embedded ? new EmbeddedPortablePdbWriterProvider() : new PortablePdbWriterProvider()
-        });
+    var files = Contents(new DirectoryInfo(source), root).ToArray();
+    profile?.LoadRoots(source, target);
+    var modules = ModuleSelection.Select(source, target, args[6..], profile).ToArray();
+    var outputs = modules.ToHashSet(StringComparer.Ordinal);
+    long imageBytes = 0;
+    foreach (var name in modules)
+    {
+        outputs.Add(Path.ChangeExtension(name, ".pdb"));
+        imageBytes += new FileInfo(Path.Combine(source, name)).Length;
     }
-    probes.Write(root);
+    Directory.CreateDirectory(stage);
+
+    // A one-shot rewrite can spend much of its time moving live Cecil data
+    // between generations. Defer collections within a bounded allocation
+    // budget on larger inputs. The GC resumes automatically if we exceed it.
+    const long MiB = 1024 * 1024;
+    bool deferred = imageBytes >= 128 * 1024 &&
+        GC.GetGCMemoryInfo().TotalAvailableMemoryBytes >= 1024 * MiB &&
+        GC.TryStartNoGCRegion(96 * MiB, disallowFullBlockingGC: true);
+
+    // Cecil reads the original DLLs and symbols into memory, then writes the
+    // replacements directly into the private stage. Copy unrelated files in
+    // parallel without sharing a resolver or ever linking to the input tree.
+    void CopyDependencies() => CopyTree(files.Where(f => !outputs.Contains(f.Name)), stage, root);
+    Task? copying = null;
+    if (files.Length >= 16 && Environment.ProcessorCount > 1)
+        copying = Task.Run(CopyDependencies);
+    else CopyDependencies();
+    try
+    {
+        var probes = new ProbeMap(direct);
+        var hits = Path.Combine(root, "hits");
+        foreach (var name in modules)
+            Instrument(source, stage, name, resolver, hits, probes, profile, major, direct);
+        if (probes.Count == 0)
+            throw new InvalidDataException("No visible sequence points after exclusions");
+        // Selected but excluded assemblies and unused sidecars still belong
+        // in the staged build, unchanged.
+        foreach (var file in files)
+        {
+            if (!outputs.Contains(file.Name)) continue;
+            var destination = Path.Combine(stage, file.Name);
+            if (!File.Exists(destination)) File.Copy(file.FullName, destination);
+        }
+        probes.Write(root, profile);
+    }
+    finally
+    {
+        // Even a failed rewrite must finish all file operations before the
+        // parent removes its temporary directory.
+        copying?.GetAwaiter().GetResult();
+        if (deferred && GCSettings.LatencyMode == GCLatencyMode.NoGCRegion)
+            GC.EndNoGCRegion();
+    }
     return 0;
 }
 catch (Exception error)
@@ -92,34 +83,80 @@ catch (Exception error)
     return 2;
 }
 
-static void CopyTree(DirectoryInfo source, string destination, string root)
+static IEnumerable<FileSystemInfo> Contents(DirectoryInfo source, string root)
 {
-    Directory.CreateDirectory(destination);
     foreach (var item in source.EnumerateFileSystemInfos())
     {
         if (item.FullName == root) continue;
-        var path = Path.Combine(destination, item.Name);
         if (item.LinkTarget != null) throw new IOException($"Symlink in build output: {item.FullName}");
-        if (item is DirectoryInfo dir) CopyTree(dir, path, root);
+        yield return item;
+    }
+}
+
+static void CopyTree(IEnumerable<FileSystemInfo> files, string destination, string root)
+{
+    foreach (var item in files)
+    {
+        var path = Path.Combine(destination, item.Name);
+        if (item is DirectoryInfo dir)
+        {
+            Directory.CreateDirectory(path);
+            CopyTree(Contents(dir, root), path, root);
+        }
         else File.Copy(item.FullName, path);
     }
 }
 
-static bool Excluded(ICustomAttributeProvider owner) =>
-    owner.CustomAttributes.Any(a => a.AttributeType.FullName ==
-        "System.Diagnostics.CodeAnalysis.ExcludeFromCodeCoverageAttribute");
-
-static bool SkipType(TypeDefinition type)
+static void Instrument(string source, string stage, string name, DefaultAssemblyResolver resolver,
+    string hits, ProbeMap probes, CoverletProfile? profile, int major, bool direct)
 {
-    for (var t = type; t != null; t = t.DeclaringType)
-        if (Excluded(t)) return true;
-    return false;
+    var path = Path.Combine(source, name);
+    using var module = ModuleDefinition.ReadModule(path, new ReaderParameters {
+        InMemory = true, AssemblyResolver = resolver
+    });
+    // Use the portable readers directly. Buffer the external PDB once so
+    // random symbol lookups do not keep seeking and refilling a file stream.
+    var embedded = module.GetDebugHeader().Entries.Any(e => e.Directory.Type == ImageDebugType.EmbeddedPortablePdb);
+    using var pdb = embedded ? null : new MemoryStream(File.ReadAllBytes(Path.ChangeExtension(path, ".pdb")), false);
+    module.ReadSymbols(embedded
+        ? new EmbeddedPortablePdbReaderProvider().GetSymbolReader(module, path)
+        : new PortablePdbReaderProvider().GetSymbolReader(module, pdb!));
+    if (!module.Attributes.HasFlag(ModuleAttributes.ILOnly))
+        throw new NotSupportedException($"Expected an IL-only assembly: {name}");
+    // CoreCLR binds by identity without verifying strong-name signatures.
+    // Retain the public key for references and InternalsVisibleTo. Changing
+    // IL invalidates the signature, so mark only this disposable copy unsigned.
+    module.Attributes &= ~ModuleAttributes.StrongNameSigned;
+    var selection = new MemberSelection(profile);
+    if (selection.Excluded(module) || selection.Excluded(module.Assembly))
+    {
+        if (profile != null) return;
+        throw new InvalidOperationException($"{name} excludes coverage");
+    }
+
+    var first = probes.Count;
+    var plans = selection.Plan(module, direct);
+    var field = InstallBuffer(module, hits, major);
+    var projection = new Projection(plans, direct, profile != null);
+    foreach (var plan in plans)
+        Rewrite(plan, field, probes, name, direct, projection);
+    if (first == probes.Count)
+    {
+        if (profile == null) throw new InvalidDataException($"No visible sequence points in {name}");
+        probes.EmptyPackage(name);
+        return;
+    }
+    module.Write(Path.Combine(stage, name), new WriterParameters {
+        WriteSymbols = true,
+        SymbolWriterProvider = embedded ? new EmbeddedPortablePdbWriterProvider() : new PortablePdbWriterProvider()
+    });
 }
 
 // The mapped view stays rooted for the lifetime of the assembly. Each process maps
 // the same bytes at offset zero. All writers store 1, so hits never need a lock.
-static FieldDefinition InstallBuffer(ModuleDefinition m, string path)
+static FieldDefinition InstallBuffer(ModuleDefinition m, string path, int runtime)
 {
+    int existing = m.AssemblyReferences.Count;
     var type = new TypeDefinition("", "<Droplet>", TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.BeforeFieldInit,
         m.TypeSystem.Object);
     m.Types.Add(type);
@@ -143,6 +180,15 @@ static FieldDefinition InstallBuffer(ModuleDefinition m, string path)
     il.Emit(Callvirt, m.ImportReference(typeof(System.Runtime.InteropServices.SafeHandle).GetMethod("DangerousGetHandle")!));
     il.Emit(Stsfld, ptr);
     il.Emit(Ret);
+    // Cecil imports reflection references using the build runtime's versions.
+    // These APIs are available on both supported targets. Bind only the new
+    // references to the target, leaving all application references untouched.
+    for (int i = existing; i < m.AssemblyReferences.Count; ++i)
+    {
+        var reference = m.AssemblyReferences[i];
+        if (reference.Version.Major > runtime)
+            reference.Version = new Version(runtime, 0, 0, 0);
+    }
     return ptr;
 }
 
@@ -154,14 +200,19 @@ static void Rewrite(MethodPlan plan, FieldDefinition field, ProbeMap probes, str
     var il = body.GetILProcessor();
     var heads = new Dictionary<Instruction, Instruction>();
     Instruction Head(Instruction i) => heads.GetValueOrDefault(i, i);
-    Instruction Emit(int slot)
+    Instruction Emit(int slot, Instruction? before = null)
     {
+        void Put(Instruction instruction)
+        {
+            if (before == null) il.Append(instruction);
+            else il.InsertBefore(before, instruction);
+        }
         var start = il.Create(Ldsfld, field);
-        il.Append(start);
-        il.Emit(Ldc_I4, slot);
-        il.Emit(Add);
-        il.Emit(Ldc_I4_1);
-        il.Emit(Stind_I1);
+        Put(start);
+        Put(il.Create(Ldc_I4, slot));
+        Put(il.Create(Add));
+        Put(il.Create(Ldc_I4_1));
+        Put(il.Create(Stind_I1));
         return start;
     }
 
@@ -172,6 +223,7 @@ static void Rewrite(MethodPlan plan, FieldDefinition field, ProbeMap probes, str
     // Cecil has already resolved portable PDB offsets to instruction objects.
     // Append each original object once to keep those references intact and
     // avoid shifting the remaining method body for every injected instruction.
+    List<(Outcome Branch, int Slot, Instruction Entry)>? split = null;
     var original = body.Instructions.ToArray();
     body.Instructions.Clear();
     foreach (var i in original)
@@ -191,6 +243,16 @@ static void Rewrite(MethodPlan plan, FieldDefinition field, ProbeMap probes, str
             // Never share across distinct instructions, even on the same line.
             foreach (var b in groups[i])
             {
+                if (b.Placement != ProbePlacement.Destination)
+                {
+                    int independent = probes.Allocate();
+                    // Capture the entry when this outcome is processed. If a
+                    // later fall-through path also reaches this instruction,
+                    // that later counter must not fire for the earlier jump.
+                    (split ??= new()).Add((b, independent, Head(i)));
+                    probes.Record(module, independent, b.Location, b, projection.Listed(method, b.Location));
+                    continue;
+                }
                 if (slot < 0)
                 {
                     slot = probes.Allocate();
@@ -233,5 +295,21 @@ static void Rewrite(MethodPlan plan, FieldDefinition field, ProbeMap probes, str
         if (i.Operand is Instruction[] targets)
             for (int j = 0; j < targets.Length; j++) targets[j] = Head(targets[j]);
     }
+    // Only the taken jump enters its private counter. If a final handler is
+    // open ended, put the pad next to the branch with a fall-through bypass.
+    if (split != null)
+    {
+        foreach (var (b, slot, entry) in split)
+        {
+            var next = b.Placement == ProbePlacement.AfterBranch ? b.Origin.Next : null;
+            if (next != null) il.InsertBefore(next, il.Create(Br, next));
+            var pad = Emit(slot, next);
+            if (next == null) il.Emit(Br, entry);
+            else il.InsertBefore(next, il.Create(Br, entry));
+            if (b.Origin.Operand is Instruction[] targets) targets[b.Path - 1] = pad;
+            else b.Origin.Operand = pad;
+        }
+    }
+
     body.OptimizeMacros();
 }

@@ -93,8 +93,9 @@ def read_coverlet(path, repo, module, xml):
                     insert(lines, (file, int(n)), hits > 0)
                 for b in method["Branches"]:
                     key = file, b["Line"], b["Ordinal"]
+                    live = b.get("IsReachable", True)
                     insert(branches, key, (b["Offset"], b["EndOffset"], b["Path"], b["Hits"] > 0,
-                                           str(b["Line"]) in method["Lines"]))
+                                           live and str(b["Line"]) in method["Lines"], live))
     check_equal("Coverlet JSON vs XML lines", lines, xml.lines)
     return branches
 
@@ -104,7 +105,7 @@ def read_droplet(path, repo, module):
     for b in json.loads(path.read_text()):
         check_equal("branch module", module + ".dll", b["module"])
         key = source_path(b["file"], repo), b["line"], b["ordinal"]
-        insert(branches, key, (b["offset"], b["target"], b["path"], b["hit"], b["listed"]))
+        insert(branches, key, (b["offset"], b["target"], b["path"], b["hit"], b["listed"], b["reachable"]))
     return branches
 
 
@@ -119,9 +120,9 @@ def compare(repo, module, coverlet, droplet, cover_json, drop_json):
     if not reference:
         raise ValueError("Expected branch coverage")
     taken, valid = Counter(), Counter()
-    check_equal("branch totals", coverlet.totals[2:],
-                (sum(value[3] for value in reference.values()), len(reference)))
-    for (file, line, _), (_, _, _, hit, listed) in reference.items():
+    live = [value for value in reference.values() if value[5]]
+    check_equal("branch totals", coverlet.totals[2:], (sum(v[3] for v in live), len(live)))
+    for (file, line, _), (_, _, _, hit, listed, _) in reference.items():
         if not listed:
             continue
         valid[file, line] += 1
@@ -132,6 +133,7 @@ def compare(repo, module, coverlet, droplet, cover_json, drop_json):
         "files": len({k[0] for k in coverlet.lines}),
         "lines": list(coverlet.totals[:2]), "branches": list(coverlet.totals[2:]),
         "lines_sha256": digest(coverlet.lines), "branches_sha256": digest(reference),
+        "unreachable": len(reference) - len(live),
         "xml_outcomes": sum(v[1] for v in coverlet.conditions.values()),
         "xml_conditions_sha256": digest(coverlet.conditions),
     }

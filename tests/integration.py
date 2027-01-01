@@ -125,6 +125,26 @@ def exercise(config, work):
         shutil.copytree(folder, copy)
         run(copy / "Runner.dll", "--include", "Ledger.dll", *cmd, cwd=work)
         assert totals(work / "coverage.cobertura.xml") == (2, 4, 1, 2)
+        # Staging must work on a read-only build. A nested dependency can
+        # have the same name as a selected assembly. It must remain a copy.
+        nested = copy / "resources"
+        nested.mkdir()
+        (nested / "Ledger.dll").write_text("unchanged")
+        selected = [copy / "Ledger.dll", copy / "Ledger.pdb"]
+        for file in selected:
+            file.chmod(0o444)
+        snapshot_before = snapshot(copy)
+        run(copy / "Runner.dll", "--include", "Ledger.dll", "--output", report,
+            "--", "sh", "-ec",
+            'file="$(dirname "$1")/resources/Ledger.dll"; test "$(cat "$file")" = unchanged; '
+            'echo modified > "$file"; dotnet "$1"', "stage", "@target")
+        assert totals(report) == (2, 4, 1, 2)
+        assert snapshot(copy) == snapshot_before
+        for file in selected:
+            file.chmod(0o644)
+        (nested / "link").symlink_to(copy / "Ledger.dll")
+        assert "Symlink" in run(copy / "Runner.dll", "--include", "Ledger.dll", *cmd, expected=2)
+        (nested / "link").unlink()
         (copy / "link").symlink_to(copy / "Runner.dll")
         assert "Symlink" in run(copy / "Runner.dll", "--include", "Ledger.dll", *cmd, expected=2)
         (copy / "link").unlink()
@@ -141,7 +161,7 @@ def exercise(config, work):
 with tempfile.TemporaryDirectory() as tmp:
     work = Path(tmp)
     assert "droplet" in run("--help")
-    assert "0.3.0" in run("--version")
+    assert "0.4.0" in run("--version")
     run(expected=2)
     for config in ("Debug", "Release"):
         exercise(config, work)

@@ -21,7 +21,8 @@
     "commit": "9e8073d8b502fbc91697d3cdb25b97a23d71a6c4",
     "project": "MoreLinq.Test",
     "suite": "MoreLinq.Test",
-    "module": "MoreLinq"
+    "module": "MoreLinq",
+    "net10_commit": "d217ab1e8eac68247650c27e977b767dd66bcab0"
   },
   {
     "repo": "AutoMapper/AutoMapper",

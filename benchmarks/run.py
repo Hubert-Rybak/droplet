@@ -13,12 +13,15 @@ from time import perf_counter_ns
 from real.parity import check_equal, read_xml
 
 ROOT = Path(__file__).resolve().parents[1]
-os.chdir(ROOT)
+os.chdir(ROOT / "tests/net10")
 os.environ.update(DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
+os.environ.setdefault("VSTEST_TESTHOST_SHUTDOWN_TIMEOUT", "5000")
 
 
 def build(project):
-    subprocess.run(["dotnet", "build", project, "-c", "Release"], check=True, stdout=sys.stderr)
+    # The plural property also applies to every ProjectReference on restore.
+    subprocess.run(["dotnet", "build", project, "-c", "Release", "-f", "net10.0",
+                    "-p:TargetFrameworks=net10.0"], check=True, stdout=sys.stderr)
 
 
 def large_fixture(folder):
@@ -27,10 +30,10 @@ def large_fixture(folder):
     app = folder / "Driver"
     lib.mkdir()
     app.mkdir()
-    (lib / "Rules.csproj").write_text(Path("tests/Ledger/Ledger.csproj").read_text())
+    (lib / "Rules.csproj").write_text((ROOT / "tests/Ledger/Ledger.csproj").read_text().replace("net8.0", "net10.0"))
     (app / "Driver.csproj").write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
-        '<TargetFramework>net8.0</TargetFramework></PropertyGroup><ItemGroup>'
+        '<TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup>'
         '<ProjectReference Include="../Rules/Rules.csproj"/></ItemGroup></Project>')
     (lib / "Rules.cs").write_text("public static class Rules {\n" + "".join(
         f"public static int Price{i}(int n) {{\n if (n < 0)\n  return -1;\n return n + {i};\n}}\n"
@@ -39,7 +42,7 @@ def large_fixture(folder):
         f"sum += Rules.Price{i}(1);\n" for i in range(1000)) +
         "return sum == 500500 ? 0 : 1;\n")
     build(app)
-    return app / "bin/Release/net8.0/Driver.dll"
+    return app / "bin/Release/net10.0/Driver.dll"
 
 
 def measure(work, dll, module, command, expected, rounds):
@@ -49,7 +52,7 @@ def measure(work, dll, module, command, expected, rounds):
     out = Path(tmp) / "bench-report.xml"
     commands = {
         "plain": plain,
-        "droplet": ["dist/droplet", target, "--include", module + ".dll", "--output",
+        "droplet": [ROOT / "dist/droplet", target, "--include", module + ".dll", "--output",
                     str(out), "--", *command],
         "coverlet": ["coverlet", target, "--target", "dotnet", "--targetargs",
                      subprocess.list2cmdline(plain[1:]), "--include", f"[{module}]*",
@@ -83,19 +86,19 @@ def measure(work, dll, module, command, expected, rounds):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--rounds", type=int, default=9)
+    parser.add_argument("--rounds", type=int, default=12)
     args = parser.parse_args()
     if args.rounds < 1:
         parser.error("--rounds must be positive")
     print(platform.platform(), file=sys.stderr)
-    for tool in ["dotnet", "coverlet", "dist/droplet"]:
+    for tool in ["dotnet", "coverlet", ROOT / "dist/droplet"]:
         subprocess.run([tool, "--version"], check=True, stdout=sys.stderr)
     for project in ["Runner", "Suite"]:
-        build("tests/" + project)
+        build(ROOT / "tests" / project)
     writer = csv.writer(sys.stdout, lineterminator="\n")
     writer.writerow(["workload", "round", "tool", "milliseconds"])
-    runner = Path("tests/Runner/bin/Release/net8.0/Runner.dll")
-    suite = Path("tests/Suite/bin/Release/net8.0/Suite.dll")
+    runner = ROOT / "tests/Runner/bin/Release/net10.0/Runner.dll"
+    suite = ROOT / "tests/Suite/bin/Release/net10.0/Suite.dll"
     with tempfile.TemporaryDirectory() as tmp:
         large = large_fixture(Path(tmp))
         measure("startup", runner, "Ledger", ["dotnet", "@target"], (2, 4, 1, 2), args.rounds)

@@ -1,200 +1,216 @@
-# Droplet and Coverlet on five .NET suites
+# Coverage and elapsed time on five .NET projects
 
-[Timings](results.csv) · [Preparation pairs](preparation.csv) · [Coverage audit](audit.json) · [Revisions](projects.json) · [Runner](run.py) · [Comparator](parity.py)
+Each comparison runs the same prebuilt test DLL three ways. Plain VSTest establishes the test results. Droplet and Coverlet Console each collect one product assembly. A timing only enters the CSV if the tests pass and the coverage matches the reference.
 
-We ran each prebuilt test DLL with its full set of tests. The four configurations were plain VSTest, [Droplet 0.2.0](https://github.com/Hubert-Rybak/droplet/tree/27f178b21a21b6dfdebe7246d283abf36f44e1f8), [Droplet 0.3.0](https://github.com/Hubert-Rybak/droplet/tree/7a3c846918551c10a094ebf9c7fb1b28c86b48c7) and [Coverlet Console 6.0.4](https://www.nuget.org/packages/coverlet.console/6.0.4). Each collector targeted the same production library. The harness applied no test, class, generated-code or source file filters.
+- [Coverage across releases](#coverage-across-releases)
+- [How the runs work](#how-the-runs-work)
+- [Reproduce a comparison](#reproduce-a-comparison)
+- [Native preparation profile](#native-preparation-profile)
+- [Small workloads](../README.md)
 
-## Results
+## .NET 10
 
-| Project | Passed | Lines | Branches | Plain | 0.2.0 | 0.3.0 | Coverlet | vs 0.2.0 | vs Coverlet |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 1,177 | 3,600/3,811 | 2,049/2,234 | 8.71 s | 10.11 s | 8.71 s | 10.42 s | -13.8% | -16.5% |
-| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 155 | 560/623 | 274/364 | 23.06 s | 24.20 s | 24.35 s | 25.64 s | +0.6% | -5.0% |
-| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 957 | 167/408 | 230/246 | 3.25 s | 4.04 s | 3.25 s | 4.34 s | -19.6% | -25.2% |
-| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 927 | 3,812/4,062 | 5,504/7,705 | 9.42 s | 11.26 s | 10.50 s | 12.89 s | -6.8% | -18.6% |
-| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/9e8073d8b502fbc91697d3cdb25b97a23d71a6c4) | 2,364 | 2,472/3,286 | 2,334/2,838 | 7.56 s | 10.67 s | 9.61 s | 12.22 s | -9.9% | -21.4% |
+**Coverlet Console 10.1.1** · SDK 10.0.405 · runtime 10.0.16 · VSTest 18.7.1
 
-Times are medians of 24 complete runs. Each change compares the new median with the reference in that column. Negative values mean Droplet 0.3.0 took less time. The line and branch counts show covered / total across all coverage runs.
+| Project | Passed | Lines | Branches | Plain | Droplet | Coverlet | vs Coverlet |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 957 | 167/408 | 214/246 | 3.87 s | 3.86 s | 5.48 s | -29.6% |
+| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 927 | 3,812/4,062 | 3,779/4,547 | 9.82 s | 10.15 s | 13.13 s | -22.8% |
+| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/d217ab1e8eac68247650c27e977b767dd66bcab0) | 2,385 | 2,511/3,348 | 2,025/2,445 | 7.54 s | 7.38 s | 10.76 s | -31.4% |
+| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 1,177 | 3,600/3,811 | 1,984/2,204 | 7.84 s | 8.75 s | 9.48 s | -7.8% |
+| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 155 | 560/623 | 242/328 | 23.30 s | 23.62 s | 24.99 s | -5.5% |
 
-**AutoMapper** took 13.8% less time by median than 0.2.0 and 16.5% less than Coverlet. Droplet 0.3.0 was faster in 15 of 24 rounds against the previous version and 17 of 24 against Coverlet.
+![Individual .NET 10 runs and medians for plain VSTest, Droplet and Coverlet](timings.svg)
 
-**MediatR** finished 5.0% faster than Coverlet by median. The paired median difference was smaller at 0.8%. Against 0.2.0, the median rose by 0.15 s even though 0.3.0 won 14 of 24 rounds. The run times overlap enough that we would treat the two Droplet versions as tied on this suite. [Preparation](#staging-and-instrumentation) fell by 84.9%.
+[Raw timings](results.csv) · [Coverage and test digests](audit.json)
 
-![All 480 elapsed times with a vertical marker for each median](timings.svg)
+Droplet finished sooner than Coverlet in **15 of 24 rounds on AutoMapper** and **19 of 24 on MediatR**. Median wall time fell by 7.8% and 5.5%, respectively. Most of the time went to the test command. On MediatR the median command took 23.52 seconds, while preparation took 73.5 ms and writing the report took 1 ms.
 
-On the other three suites, Droplet 0.3.0 finished ahead of Coverlet in 21 of 24 rounds on GuardClauses, 23 on FluentValidation and 22 on MoreLINQ. All three also had lower medians than 0.2.0.
+<details>
+<summary>Spread, paired differences and Droplet phase timings</summary>
 
-## Variation between runs
-
-| Project | Plain IQR | 0.2.0 IQR | 0.3.0 IQR | Coverlet IQR | Paired vs 0.2.0 | Paired vs Coverlet |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 8.34–9.72 s | 9.25–10.67 s | 8.40–9.91 s | 9.71–10.88 s | -12.1% (15/24) | -13.1% (17/24) |
-| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 21.50–26.77 s | 22.73–28.06 s | 22.57–28.07 s | 23.11–29.36 s | -2.8% (14/24) | -0.8% (14/24) |
-| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 2.93–3.81 s | 3.60–4.38 s | 2.94–3.71 s | 4.02–5.15 s | -18.9% (17/24) | -29.2% (21/24) |
-| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 8.77–10.58 s | 10.21–12.59 s | 9.44–11.85 s | 12.19–14.37 s | -9.7% (15/24) | -22.0% (23/24) |
-| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/9e8073d8b502fbc91697d3cdb25b97a23d71a6c4) | 7.23–9.35 s | 9.54–12.27 s | 8.42–11.12 s | 11.02–14.33 s | -11.5% (18/24) | -23.8% (22/24) |
-
-The interquartile range (IQR) spans the middle 50% of samples, with inclusive linear interpolation. The last two columns give the median change **within each round** and how often the new version was quicker. For example, each round contributes one value of `100 × (new time / previous time − 1)` to the paired comparison against 0.2.0. Paired changes and changes between medians can differ when a shared worker speeds up or slows down between runs.
-
-## Profiling the coverage process
-
-Samples from `dotnet-trace` put `ModuleDefinition.Write` on 30.34% of recorded stacks for [AutoMapper](profiles/AutoMapper.txt) and 37.02% for [MediatR](profiles/MediatR.txt) during 0.2.0 instrumentation. On AutoMapper, positioned reads (`PRead`) accounted for 6.74% of exclusive samples and collection shifts for 3.82%. These are single diagnostic captures of the old adapter. They describe the sampled stacks and cannot predict an end-to-end speedup.
-
-Three changes address those costs.
-
-- The Blood CLI launches a native build of the IL adapter. Each test job avoids starting a separate CoreCLR and JIT-compiling the adapter. The test command still runs on .NET.
-- The adapter reads external portable PDBs into memory once, reuses the sequence-point lookup and appends the rewritten instruction stream in one pass. Incoming jumps and exception boundaries follow the new probe locations.
-- A line and multiple branch destinations at **the same instruction** need one byte store. Each logical outcome keeps its own IL offsets, ordinal and hit state. When different sites contribute to one Coverlet key, only that key combines their hits. Direct edge mode still gives every path a private landing pad.
-
-The trade-off is package size. The compressed Linux x64 CLI grew from 0.60 MB in [0.2.0](https://github.com/Hubert-Rybak/droplet/actions/runs/52715306215) to 2.73 MB in [0.3.0](https://github.com/Hubert-Rybak/droplet/actions/runs/52881711871), including the native runtime and its notices. The [clean-build fix](https://github.com/Hubert-Rybak/droplet/commit/a1e628a56a00ba114109c101695bb95605cb797f) ensures a separate restore downloads the runtime pack before publishing.
-
-### Staging and instrumentation
-
-| Project | Stores in 0.2.0 | Stores in 0.3.0 | 0.2.0 | 0.3.0 | Change | CPU before → after |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| GuardClauses | 684 | 604 | 531 ms | 76 ms | -85.7% | 515 → 82 ms |
-| FluentValidation | 11,810 | 7,375 | 1,124 ms | 268 ms | -76.2% | 1,123 → 275 ms |
-| MoreLINQ | 6,814 | 4,939 | 958 ms | 217 ms | -77.3% | 942 → 225 ms |
-| AutoMapper | 6,460 | 5,315 | 1,073 ms | 284 ms | -73.5% | 1,074 → 290 ms |
-| MediatR | 1,055 | 839 | 574 ms | 87 ms | -84.9% | 561 → 94 ms |
-
-[The preparation benchmark](preparation.py) ran 24 pairs per suite, alternating which version went first. The clock starts immediately before launching the old `dotnet Droplet.IL.dll` process or discovering the new adapter’s reference framework with `dotnet --list-runtimes`. It stops after the adapter exits. Copying, reading symbols, rewriting IL and writing the staged DLL, PDB and probe files are included. Creating and deleting the temporary directory, the Blood front end, test execution and reporting are excluded. CPU time is child user plus system time reported by Linux. These timings are a separate experiment and should not be subtracted from the suite medians.
-
-All 120 pairs had identical logical probe maps after removing storage metadata. Droplet 0.3.0 was quicker in every pair. In 0.2.0, a repeated branch key reused a byte but still emitted a store, so the store count is `points + aliases`. For example, AutoMapper had 6,448 logical points and 12 extra stores. The new implementation has one store per physical slot.
-
-### Time inside the tests
-
-Two individual tests illustrate why suite times vary. These durations are from one untimed audit per configuration, read from the VSTest `tests.trx` files. They are diagnostic observations. The wall-clock comparison above uses fresh runs without TRX logging.
-
-| Test | Plain | 0.2.0 | 0.3.0 | Coverlet |
+| Project | Plain IQR | Droplet IQR | Coverlet IQR | Paired vs Coverlet |
 | --- | ---: | ---: | ---: | ---: |
-| [AutoMapper · ConvertMapperThreading.Should_work](https://github.com/AutoMapper/AutoMapper/blob/f13753466880413af7e4b2f642240ee06514544a/src/UnitTests/Bug/ConvertMapperThreading.cs#L15-L24) | 3.02 s | 4.55 s | 2.43 s | 0.26 s |
-| [MediatR · ShouldThrowExceptionWhenTimeoutOccurs](https://github.com/jbogard/MediatR/blob/fb309026775ef953a64fb5339d074426c1ad2c37/test/MediatR.Tests/GenericRequestHandlerTests.cs#L154-L176) | 15.91 s | 21.95 s | 13.76 s | 21.31 s |
+| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 3.41–4.26 s | 3.61–4.77 s | 4.79–5.87 s | -22.5% (20/24) |
+| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 9.26–10.29 s | 10.05–10.89 s | 12.22–13.64 s | -19.8% (24/24) |
+| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/d217ab1e8eac68247650c27e977b767dd66bcab0) | 6.88–7.80 s | 7.16–8.40 s | 10.04–11.19 s | -26.4% (22/24) |
+| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 7.23–8.39 s | 7.43–9.76 s | 8.99–10.04 s | -14.0% (15/24) |
+| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 22.33–24.78 s | 22.99–24.53 s | 24.73–26.50 s | -8.2% (19/24) |
 
-AutoMapper’s test waits for five tasks that each create a mapping configuration. Several threading tests can overlap, so their durations cannot be added to recover elapsed time. The MediatR test [generates an assembly](https://github.com/jbogard/MediatR/blob/fb309026775ef953a64fb5339d074426c1ad2c37/test/MediatR.Tests/MicrosoftExtensionsDI/BaseGenericRequestHandlerTests.cs#L22-L23) and exercises generic registration until it times out. It took 15.91 seconds with plain VSTest in this audit. Both tests were included in every round.
+| Project | Prepare | Command | Report |
+| --- | ---: | ---: | ---: |
+| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 83.0 ms | 3,767.5 ms | 2.0 ms |
+| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 190.5 ms | 9,931.5 ms | 9.0 ms |
+| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/d217ab1e8eac68247650c27e977b767dd66bcab0) | 184.0 ms | 7,173.5 ms | 5.0 ms |
+| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 142.0 ms | 8,568.0 ms | 5.0 ms |
+| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 73.5 ms | 23,524.0 ms | 1.0 ms |
 
-## Which tests ran?
+</details>
 
-The manifest pins tags to complete commit IDs. All test assemblies target `net8.0`. AutoMapper's production DLL targets `net6.0` and runs under the .NET 8 test host.
+## .NET 8
 
-| Checkout | Test assembly | Measured library | Passed | Skipped |
-| --- | --- | --- | ---: | ---: |
-| [GuardClauses v5.0](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | `GuardClauses.UnitTests` | `Ardalis.GuardClauses` | 957 | 0 |
-| [FluentValidation 11.11.0](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | `FluentValidation.Tests` | `FluentValidation` | 927 | 1 |
-| [MoreLINQ v4.2.0](https://github.com/morelinq/MoreLINQ/tree/9e8073d8b502fbc91697d3cdb25b97a23d71a6c4) | `MoreLinq.Test` | `MoreLinq` | 2,364 | 2 |
-| [AutoMapper v13.0.1](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | `AutoMapper.UnitTests` | `AutoMapper` | 1,177 | 0 |
-| [MediatR v12.4.1](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | `MediatR.Tests` | `MediatR` | 155 | 2 |
-| **Total per tool** | | | **5,580** | **5** |
+**Coverlet Console 6.0.4** · SDK 8.0.428 · runtime 8.0.34 · VSTest 17.11.2
 
-We used Release builds and left the upstream C# sources, test cases and project files untouched. Three setup details matter for reproduction.
+| Project | Passed | Lines | Branches | Plain | Droplet | Coverlet | vs Coverlet |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 957 | 167/408 | 230/246 | 3.33 s | 3.43 s | 4.22 s | -18.7% |
+| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 927 | 3,812/4,062 | 5,504/7,705 | 8.78 s | 9.24 s | 11.74 s | -21.3% |
+| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/9e8073d8b502fbc91697d3cdb25b97a23d71a6c4) | 2,364 | 2,472/3,286 | 2,334/2,838 | 6.95 s | 7.09 s | 9.74 s | -27.2% |
+| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 1,177 | 3,600/3,811 | 2,049/2,234 | 8.10 s | 7.47 s | 9.89 s | -24.4% |
+| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 155 | 560/623 | 274/364 | 22.20 s | 22.37 s | 23.85 s | -6.2% |
 
-- **AutoMapper** ships a Linux API compatibility script without an executable bit. We made it executable and changed the path inside the downloaded 13.0.0 reference package from `lib/netstandard2.1/` to `lib/net6.0/`. The package only contains the latter. This affects the build-time API comparison.
-- **MediatR** has registration tests that share static settings. A timeout assertion was unreliable with concurrent test collections. We set `parallelizeTestCollections` to `false` and `maxParallelThreads` to `1` in the build output's `xunit.runner.json` for all four configurations.
-- **FluentValidation** maps its source paths to `/_/`. We passed `--exclude-assemblies-without-sources None` to Coverlet for every project so mapped paths did not result in an empty report. Both reports are compared with the checkout or deterministic prefix removed. Paths below the prefix are preserved.
+[Every run and median](net8/timings.svg) · [Raw timings](net8/results.csv) · [Coverage and test digests](net8/audit.json)
 
-## What matched?
+Droplet finished sooner in **22 of 24 rounds on AutoMapper** and **18 of 24 on MediatR**. The median reductions were 24.4% and 6.2%, respectively.
 
-Both versions of Droplet and Coverlet reported **10,611 of 12,190 lines covered** and **10,391 of 13,387 branch outcomes covered** in 345 files. Every covered and uncovered location agreed across the three coverage runs. These are binary line and branch results. Execution frequencies, class groupings, method coverage, complexity and XML formatting are outside this comparison.
+<details>
+<summary>Spread, paired differences and Droplet phase timings</summary>
 
-Before timing each project, [the runner](run.py) performs one untimed run per configuration. It checks each version of Droplet against Coverlet independently.
-
-1. VSTest writes a TRX file for each run. The harness compares the multiset of test names and outcomes, retaining duplicate counts. It replaces GUIDs and high-precision timestamps in display names because some theory arguments use `Guid.NewGuid()` and `DateTime.Now`. It checks VSTest’s passed and skipped totals separately.
-2. [The comparator](parity.py) reads class-level Cobertura lines once, avoiding the duplicate method lists in Coverlet. It compares module names, the full set of file and line pairs, hit status, per-line branch fractions, overall counts and rates. A missing, extra or duplicated location fails the audit.
-3. For each outcome it compares file, line, ordinal, original source and destination IL offsets, path index, hit status and whether it appears on the XML line. Coverlet's JSON and Droplet's `--branch-report` supply these details. The audit also checks the XML counts against the individual outcomes.
-
-**Why JSON matters.** A generated method can contribute a branch to a line owned by a different method. Coverlet includes these outcomes in the report totals and JSON, but omits them from the line's `condition-coverage`. The audit checked all 57 such outcomes across FluentValidation (12), MoreLINQ (29) and AutoMapper (16). Droplet reports them with `listed: false`. Adding up the visible line annotations alone would miss them.
-
-The published [audit](audit.json) records input DLL hashes and SHA-256 digests of the normalized, sorted line, branch, XML condition and test maps. The runner writes one digest per map after comparing the maps in memory. `summary.py --check` compares the coverage and test case digests, counts and revisions with this baseline. A different checkout path can change DLL bytes, so it leaves binary hashes out of that comparison.
-
-## How the previous release reached parity
-
-The first comparison exposed differences on every suite. The initial results use [the 0.1.0 code](https://github.com/Hubert-Rybak/droplet/tree/892f14c) with strong-name staging enabled so all five libraries could run. The unmodified 0.1.0 CLI rejected strong-named assemblies. The corrected columns give the identical counts from Droplet 0.2.0, Droplet 0.3.0 and Coverlet 6.0.4.
-
-| Suite | Initial lines | Corrected lines | Initial branches | Corrected branches |
+| Project | Plain IQR | Droplet IQR | Coverlet IQR | Paired vs Coverlet |
 | --- | ---: | ---: | ---: | ---: |
-| GuardClauses | 167/408 | 167/408 (40.93%) | 212/246 | 230/246 (93.49%) |
-| FluentValidation | 3,864/4,062 | 3,812/4,062 (93.84%) | 5,374/7,833 | 5,504/7,705 (71.43%) |
-| MoreLINQ | 2,493/3,288 | 2,472/3,286 (75.22%) | 2,185/2,813 | 2,334/2,838 (82.24%) |
-| AutoMapper | 3,608/3,811 | 3,600/3,811 (94.46%) | 2,228/2,566 | 2,049/2,234 (91.71%) |
-| MediatR | 569/623 | 560/623 (89.88%) | 369/514 | 274/364 (75.27%) |
+| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 2.94–3.76 s | 3.23–3.70 s | 3.80–4.50 s | -17.2% (20/24) |
+| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 8.09–9.38 s | 8.46–9.68 s | 10.99–12.62 s | -23.1% (24/24) |
+| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/9e8073d8b502fbc91697d3cdb25b97a23d71a6c4) | 6.28–7.43 s | 6.73–7.51 s | 9.33–10.92 s | -28.7% (23/24) |
+| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 6.59–8.57 s | 6.79–8.11 s | 8.67–10.66 s | -19.5% (22/24) |
+| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 21.05–22.84 s | 21.15–23.36 s | 22.02–25.16 s | -8.3% (18/24) |
 
-- **Overlapping sequence points.** A hit on an outer expression used to make unexecuted nested statements appear covered. The Blood aggregator now gives strictly nested spans precedence.
-- **Shared destinations.** Several conditional jumps can reach the same instruction. This accounted for the 18 additional hits in GuardClauses. Droplet now credits shared destinations by default. Choose `--branch-mode edge` to inspect direct control flow instead.
-- **Generated code.** The adapter now accounts for compiler-generated async and iterator dispatch, disposal paths, delegate caches, exception filters and display classes. It maps branches to their original IL offsets before rewriting the method.
-- **Strong names.** Droplet can stage a strong-named IL library for CoreCLR. It retains the public key for assembly identity and clears the signature flag on the disposable copy.
+| Project | Prepare | Command | Report |
+| --- | ---: | ---: | ---: |
+| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 66.5 ms | 3,322.0 ms | 1.0 ms |
+| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 135.5 ms | 9,062.5 ms | 5.5 ms |
+| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/9e8073d8b502fbc91697d3cdb25b97a23d71a6c4) | 151.5 ms | 6,896.5 ms | 5.0 ms |
+| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 153.0 ms | 7,319.5 ms | 5.5 ms |
+| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 73.0 ms | 22,281.5 ms | 2.0 ms |
 
-The [CI regression test](../../tests/compare.py) runs the same comparator on a small [fixture](../../tests/Decisions/Prices.cs) in Debug and Release. The five larger upstream projects are an opt-in benchmark.
+</details>
 
-## What the timer includes
+## Coverage across releases
 
-We measured on a shared Debian 13 x64 worker with an AMD EPYC 9V74, a four-CPU quota and 16 GiB of RAM. Both local builds used Blood 0.0.28 with a generic CPU target, .NET SDK 8.0.428, runtime 8.0.34 and VSTest 17.11.2. Coverlet identified itself as `6.0.4.1+90b21079d4`.
+Each link opens an audit with the Git revisions, binary digests, test results and coverage digests for all five projects. Within a target framework the same DLLs and test cases were used across all rows. The counts are sums over the five product assemblies. Every row matched its stated reference.
 
-We also rebuilt the Blood executables with 0.0.27 using the same sources, linker and CPU target. For each Droplet version the two compilers produced identical CLI bytes. The .NET adapters are separate builds. These benchmarks compare the two Droplet versions under the same compiler and do not measure a compiler speedup.
+| Target | Coverlet | Passed / skipped | Lines | Branches |
+| --- | --- | ---: | ---: | ---: |
+| net10.0 | [10.1.1](audit.json) | 5,601 / 5 | 10,650/12,252 | 8,244/9,770 |
+| net10.0 | [10.1.0](compatibility/net10-coverlet10.1.0.json) | 5,601 / 5 | 10,650/12,252 | 8,244/9,770 |
+| net10.0 | [10.0.1](compatibility/net10-coverlet10.0.1.json) | 5,601 / 5 | 10,650/12,252 | 10,131/13,136 |
+| net10.0 | [10.0.0](compatibility/net10-coverlet10.0.0.json) | 5,601 / 5 | 10,650/12,252 | 10,228/13,136 |
+| net8.0 | [10.1.1](compatibility/net8-coverlet10.1.1.json) | 5,580 / 5 | 10,611/12,190 | 8,403/10,005 |
+| net8.0 | [10.1.0](compatibility/net8-coverlet10.1.0.json) | 5,580 / 5 | 10,611/12,190 | 8,403/10,005 |
+| net8.0 | [10.0.1](compatibility/net8-coverlet10.0.1.json) | 5,580 / 5 | 10,611/12,190 | 10,290/13,371 |
+| net8.0 | [10.0.0](compatibility/net8-coverlet10.0.0.json) | 5,580 / 5 | 10,611/12,190 | 10,387/13,371 |
+| net8.0 | [6.0.4](net8/audit.json) | 5,580 / 5 | 10,611/12,190 | 10,391/13,387 |
 
-After the audit, each suite ran 24 rounds of four fresh processes, one at a time. Every permutation of the four configurations ran once. Each block of four rounds placed every configuration in every position once. That gives **480 timed invocations**, with no outliers removed. Both versions of Droplet and Coverlet wrote a single Cobertura file to a fresh directory. The timed commands omitted TRX and detailed JSON output. We used Coverlet’s `--single-hit` option to measure binary coverage.
+A change in branch totals between rows can come from the reference itself. Coverlet 10.0.1 separates some taken jumps from fall-through. Version 10.1.0 skips additional compiler-generated decisions such as cached delegates on generic types. Version 10.1.1 excludes unreachable outcomes from coverage totals and keeps local functions when excluding `CompilerGenerated`. The [targeted tests](../../tests/net10/verify.py) exercise differences that the upstream suites do not trigger, including an unreachable decision, a jump before a try block and XPlat attribute filters.
 
-The timer starts just before process launch and stops after exit. It includes startup, staging where applicable, instrumentation, the tests, reporting and cleanup. It excludes restore, compilation, log parsing and verification. We report the median elapsed time without subtracting the plain run.
+### What the audit verifies
 
-The harness rejects any nonzero exit, missing test summary, change in passed or skipped counts, or change to a checked input DLL, PDB or JSON file. It checks every timed XML report against the audited Coverlet reference for binary line hits, per-line branch counts, totals and rates. Only the untimed audit compares individual IL paths.
+1. **Test identity.** The untimed pass compares the multiset of TRX test names and results. Names containing generated GUIDs and fractional ISO timestamps are normalized. Failed tests, missing results or changed pass and skip counts stop the run.
+2. **Every line.** The [comparator](parity.py) checks the selected package, line and branch totals, rates, file paths, line numbers and hit states. It compares all class-level Cobertura condition counts and percentages. Method-level lines in Coverlet XML would duplicate the class-level entries.
+3. **Every branch.** Coverlet JSON and Droplet branch JSON must agree on each document, source line, ordinal, original IL offset, destination offset, path and hit. The audit checks reachability and whether the branch belongs in the XML line list. Outcomes without a corresponding XML condition still count in the audit.
+4. **Build integrity.** The harness hashes adjacent DLLs, PDBs and JSON files before the first run and after every command. Coverlet instruments in place. Droplet stages a copy. Both must leave the same original files behind.
 
-As a separate check, we compared all 360 timed coverage reports with an earlier set of Coverlet reports from the same five revisions using its default hit counting. Reducing each hit count to covered or missed gave identical source-line results, per-line conditions and totals. The detailed JSON audits also matched all 13,387 branch identities and hit states from those earlier runs.
+This tests hit or miss. Droplet reports classes by source document and does not produce method coverage or execution frequencies. The digests describe the normalized data. Timestamps, XML layout and local checkout paths can differ.
 
-## Reproduce
+## How the runs work
 
-Use a disposable Linux workspace with Git, Bash, curl, unzip, Python 3.10+, the [.NET and Blood build prerequisites](../../README.md#build-from-source) and access to GitHub and NuGet. The runner builds and executes third-party code. Coverlet instruments its inputs in place. Use a runner without secrets.
+24 timed rounds followed one untimed audit per suite and reference. Each timed round includes three fresh processes, one at a time. Every block of six uses all six orders. A timed run writes Cobertura only and checks the test counts, every line hit, every condition count and report totals against the audit. No TRX logging or branch JSON is timed.
 
-Run these commands from a full clone of Droplet. The previous release had no compiler pin. The commands below set it in the temporary copy so both versions build with Blood 0.0.28.
+- The main tables show median elapsed seconds. Negative changes mean Droplet finished sooner. The percentage is `100 × (median(Droplet) / median(Coverlet) − 1)`.
+- The detail tables show the 25th to 75th percentiles. The paired column gives the median percentage change computed **within each round** and the number of rounds Droplet finished sooner.
+- `--timings` measures staging and instrumentation, the child command, and report generation. The parent measures the entire CLI, including process startup and cleanup. The individual phase medians need not sum to the wall-time median.
+- The host was a shared Linux x64 machine with an AMD EPYC 9V74, a four-CPU quota and 16 GiB of memory. Runs used Droplet 0.4.0 built with Blood 0.0.29. Scheduling and test duration vary. Small differences can change sign on another runner.
+
+On a few suites, the Droplet median fell slightly below plain VSTest. The timings overlap. Treat those differences as run-to-run variation when estimating the cost of coverage.
+
+### Builds and runner settings
+
+The [manifest](projects.json) pins every revision. Builds use Release mode. The .NET 10 build sets both target framework properties to `net10.0`, disables analyzers and allows warnings in these upstream projects. No product or test source is patched.
+
+- **MoreLINQ** uses v4.2.0 on .NET 8. Simply retargeting the tag to .NET 10 fails to compile. The new LINQ `Index` method returns a tuple where that code expects a key-value pair. The .NET 10 run pins [an upstream revision with native .NET 10 support](https://github.com/morelinq/MoreLINQ/tree/d217ab1e8eac68247650c27e977b767dd66bcab0).
+- **AutoMapper** needs its Linux API compatibility prebuild script made executable and pointed at the baseline package’s `lib/net6.0` folder.
+- **MediatR** runs xUnit collections serially because registration tests change shared static configuration.
+- All three commands receive a 5,000 ms VSTest shutdown grace period by default, so a busy runner can finish writing Coverlet counters. It is an upper bound on the wait. The harness sets `VSTEST_TESTHOST_SHUTDOWN_TIMEOUT` only if unset.
+- Coverlet uses `--single-hit`, an assembly filter and `--exclude-assemblies-without-sources None`. Some portable PDBs use the virtual path `/_/`. Both tools include those documents. The audit normalizes the checkout root and `/_/` before comparing source paths.
+
+## Reproduce a comparison
+
+Start with the [source build](../../README.md#build-from-source). Install Python 3.10+, Git and the SDK for the test target. Use an empty disposable directory for each target. The script downloads, builds and executes pinned third-party projects.
 
 ```bash
 work=$(mktemp -d)
-mkdir "$work/previous"
-git archive 27f178b21a21b6dfdebe7246d283abf36f44e1f8 | tar -x -C "$work/previous"
-(cd "$work/previous" && blood toolchain use 0.0.28)
-"$work/previous/build.sh"
-previous="$work/previous/dist/droplet"
-./build.sh
-dotnet tool install --tool-path "$work/tools" coverlet.console --version 6.0.4
-export PATH="$work/tools:$PATH"
-python3 benchmarks/real/run.py --work "$work/checkouts" --out "$work/results" \
-  --rounds 24 --baseline "$previous" --only AutoMapper --only MediatR \
-  --only GuardClauses --only FluentValidation --only MoreLINQ
-python3 benchmarks/real/summary.py "$work/results" --check
-python3 benchmarks/real/summary.py "$work/results" --spread
-python3 benchmarks/real/preparation.py --work "$work/checkouts" \
-  --baseline "$previous" --out "$work/preparation.csv" --rounds 24
+dotnet tool install --tool-path "$work/ref" coverlet.console --version 10.1.1 --framework net10.0
+PATH="$work/ref:$PATH" python3 benchmarks/real/run.py \
+  --work "$work/net10" --out "$work/current" --framework net10.0 --rounds 24
+python3 benchmarks/real/summary.py "$work/current" --check
 ```
 
-For coverage alone, use `--rounds 0`. Omit `--baseline` to compare just plain VSTest, the current CLI and Coverlet. Each `--only` selects a suite. With no `--only`, the runner uses every entry in the manifest. Use a new `--out` directory each time. Pass `--reuse` to run again against the same disposable builds. The runner prints the location of all process logs, TRX files and coverage reports.
-
-### Capture a profile
-
-For an individual job, use [`--timings`](../../README.md#custom-runners). To inspect the previous adapter with the same CPU sampler, continue from the reproduction steps. Use a fresh output directory for each capture.
+Use `--rounds 0` to audit without timing. Append `--only AutoMapper --only MediatR` for a subset. For another Coverlet version, install the reference in a separate tool directory and reuse the pinned binaries. The harness detects the Console version and selects the corresponding Droplet rules.
 
 ```bash
-dotnet tool install --tool-path "$work/tools" dotnet-trace --version 8.0.547301
-for project in AutoMapper MediatR; do
-  case "$project" in
-    AutoMapper) suite=src/UnitTests/bin/Release/net8.0/AutoMapper.UnitTests.dll ;;
-    MediatR) suite=test/MediatR.Tests/bin/Release/net8.0/MediatR.Tests.dll ;;
-  esac
-  trace="$work/$project.nettrace"
-  stage=$(mktemp -d)
-  dotnet-trace collect --profile cpu-sampling --output "$trace" -- \
-    dotnet "$work/previous/dist/Droplet.IL.dll" "$stage" \
-      "$work/checkouts/$project/$suite" coverlet "$project.dll"
-  dotnet-trace report "$trace" topN -n 12 --inclusive
-  dotnet-trace report "$trace" topN -n 12
-done
+dotnet tool install --tool-path "$work/other" coverlet.console --version 10.1.0 --framework net10.0
+PATH="$work/other:$PATH" python3 benchmarks/real/run.py \
+  --work "$work/net10" --reuse --out "$work/compare" --framework net10.0 --rounds 0
+python3 benchmarks/real/summary.py "$work/compare" --check
 ```
 
-### Regenerate the tables and chart
-
-These commands read the committed data without building or running any .NET projects.
+The .NET 8 comparison needs SDK 8.0.428 alongside the SDK used to build Droplet.
 
 ```bash
-python3 benchmarks/real/summary.py
+dotnet tool install --tool-path "$work/legacy" coverlet.console --version 6.0.4 --framework net8.0
+PATH="$work/legacy:$PATH" python3 benchmarks/real/run.py \
+  --work "$work/net8" --out "$work/legacy-results" --framework net8.0 --rounds 24
+python3 benchmarks/real/summary.py "$work/legacy-results" --check
+```
+
+To check a Coverlet 10 release against these .NET 8 assemblies, choose the .NET 8 build of the reference tool. For example, the .NET 10 build of Console 10.0.1 can inject a `System.Runtime` 10 reference into an assembly that must load on .NET 8. Droplet uses the same binary for both targets.
+
+```bash
+dotnet tool install --tool-path "$work/ref8" coverlet.console --version 10.0.1 --framework net8.0
+PATH="$work/ref8:$PATH" python3 benchmarks/real/run.py \
+  --work "$work/net8" --reuse --out "$work/compare8" --framework net8.0 --rounds 0
+python3 benchmarks/real/summary.py "$work/compare8" --check
+```
+
+Builds at another path may produce different binary hashes. The local audit checks input stability within the run. The `--check` option compares the upstream revision, normalized test identities and coverage data with the published results. Each output directory must be new.
+
+## Native preparation profile
+
+These are CPU samples taken from the same native helper used in the benchmarks. Each row combines 24 preparations of the prebuilt .NET 10 project. No test host ran during these captures.
+
+| Project | Samples | Copy files | Plan methods | Find branches | Rewrite IL | Write module | Write map |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| AutoMapper | 1,766 | 22.0% | 15.3% | 3.3% | 12.6% | 31.4% | 1.7% |
+| MediatR | 1,582 | 49.8% | 9.4% | 3.0% | 3.4% | 16.2% | 0.5% |
+
+[Sample counts by run](profile.csv) · [Profiler and aggregation](profile.py)
+
+For **AutoMapper**, the largest measured share was writing the instrumented assembly (31.4%). For **MediatR**, copying files accounted for 49.8% of samples. These operations happen during preparation, before the test command runs.
+
+Each percentage is the fraction of samples whose stack includes that operation. Finding branches is part of planning methods. Operations can overlap, some samples come from runtime code, and the percentages do not sum to 100. The table describes CPU activity. For elapsed preparation time, use the phase tables above.
+
+Droplet reads the selected DLLs and symbols into memory, writes the instrumented copies directly into a temporary directory, and copies unrelated files concurrently on multicore hosts with larger build directories. Cecil can keep a large graph of metadata live until writing finishes. On hosts with enough memory, the helper requests a bounded no-GC region for larger inputs. Normal collection resumes if the budget runs out. The helper exits before VSTest starts.
+
+### Reproduce the profile
+
+Use the same source build and .NET 10 checkout directory as above. Install GNU Binutils and the gperftools CPU profiler (`libprofiler.so.0`). Keep the native debug symbols alongside `Droplet.IL` in the local publish folder.
+
+```bash
+python3 benchmarks/real/profile.py --work "$work/net10" --out "$work/profile.csv" --runs 24
+```
+
+The script verifies the local publish output against `dist/droplet-il`, samples each process at a requested 1,000 Hz, resolves each process’s load addresses with the matching debug symbols and checks that the original binaries stay unchanged. Profiling is separate from all wall-time runs.
+
+### Regenerate the tables and charts
+
+These commands read the committed data and do not run any third-party code.
+
+```bash
+python3 benchmarks/real/summary.py --matrix
 python3 benchmarks/real/summary.py --compact
-python3 benchmarks/real/summary.py --spread
-python3 benchmarks/real/preparation.py
-python3 benchmarks/real/chart.py > benchmarks/real/timings.svg
+for dir in benchmarks/real benchmarks/real/net8; do
+  python3 benchmarks/real/summary.py "$dir" --check
+  python3 benchmarks/real/summary.py "$dir" --spread
+  python3 benchmarks/real/summary.py "$dir" --phases
+  python3 benchmarks/real/chart.py "$dir/results.csv" > "$dir/timings.svg"
+done
 ```

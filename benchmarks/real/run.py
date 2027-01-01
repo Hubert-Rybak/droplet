@@ -35,27 +35,63 @@ def orders(tools):
             yield tuple(tools[(index + offset) % len(tools)] for index in (0, *tail))
 
 
-def prepare(work, name, reuse):
+SDK = {"net8.0": "8.0.428", "net10.0": "10.0.405"}
+COVERLET_10 = ("10.0.0", "10.0.1", "10.1.0", "10.1.1")
+
+
+def configure():
+    os.environ.update(DOTNET_CLI_UI_LANGUAGE="en-US", DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
+    # The 100 ms VSTest default can kill the host while Coverlet Console
+    # flushes its counters under load. Give all commands the same grace period.
+    os.environ.setdefault("VSTEST_TESTHOST_SHUTDOWN_TIMEOUT", "5000")
+
+
+def revision(project, framework):
+    if framework == "net10.0" and "net10_commit" in project:
+        return project["net10_commit"]
+    return project["commit"]
+
+
+def prepare(work, name, reuse, framework):
     """Use a disposable clone. Coverlet modifies assemblies in place."""
     project = PROJECTS[name]
     repo = work / name
+    commit = revision(project, framework)
     if not reuse:
-        subprocess.run(["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth", "1", "--branch", project["tag"],
-                        "https://github.com/" + project["repo"] + ".git", repo], check=True)
-    check_equal(name, project["commit"], output("git", "rev-parse", "HEAD", cwd=repo))
+        url = "https://github.com/" + project["repo"] + ".git"
+        if commit == project["commit"]:
+            subprocess.run(["git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth=1",
+                            "--branch", project["tag"], url, repo], check=True)
+        else:
+            repo.mkdir()
+            for command in (["init", "-q"], ["remote", "add", "origin", url],
+                            ["fetch", "-q", "--depth=1", "origin", commit],
+                            ["checkout", "-q", "--detach", "FETCH_HEAD"]):
+                subprocess.run(["git", *command], cwd=repo, check=True)
+    check_equal(name, commit, output("git", "rev-parse", "HEAD", cwd=repo))
     if not reuse:
+        (repo / "global.json").write_text(json.dumps({
+            "sdk": {"version": SDK[framework], "rollForward": "disable"}}) + "\n")
         if name == "AutoMapper":
             # 13.0.0 ships lib/net6.0 only. This affects the API compatibility check.
             script = repo / "src/AutoMapper/ApiCompat/PreBuild.sh"
             script.chmod(0o755)
             script.write_text(script.read_text().replace("lib/netstandard2.1/", "lib/net6.0/"))
+        options = ["-m:2", "-v:q"]
+        if framework == "net10.0":
+            # These tags predate .NET 10. Build both projects against the
+            # same target without changing the product or test source.
+            options += ["-p:TargetFrameworks=net10.0", "-p:TargetFramework=net10.0",
+                        "-p:TreatWarningsAsErrors=false", "-p:RunAnalyzers=false"]
         subprocess.run(["dotnet", "build", project["project"], "-c", "Release", "-f",
-                        "net8.0", "-m:2", "-v:q"], cwd=repo, check=True)
+                        framework, *options], cwd=repo, check=True)
+    check_equal(f"{name} SDK", SDK[framework], output("dotnet", "--version", cwd=repo))
     changed = output("git", "diff", "--name-only", "HEAD", cwd=repo).splitlines()
-    allowed = {"src/AutoMapper/ApiCompat/PreBuild.sh",
-               "src/AutoMapper/ApiCompatBaseline.txt"} if name == "AutoMapper" else set()
+    allowed = {"global.json"}
+    if name == "AutoMapper":
+        allowed.update(["src/AutoMapper/ApiCompat/PreBuild.sh", "src/AutoMapper/ApiCompatBaseline.txt"])
     check_equal("unexpected changes", [], sorted(set(changed) - allowed))
-    folder = repo / project["project"] / "bin/Release/net8.0"
+    folder = repo / project["project"] / "bin/Release" / framework
     if name == "MediatR":
         # Registration tests modify shared static configuration.
         (folder / "xunit.runner.json").write_text(json.dumps({
@@ -71,13 +107,15 @@ def binaries(folder):
             if f.suffix in (".dll", ".json", ".pdb") and f.is_file()}
 
 
-def command(tool, dll, module, dest, audit, baseline=None):
+def command(tool, dll, module, dest, audit, compatibility=None):
     extra = ["--logger:trx;LogFileName=tests.trx", f"--ResultsDirectory:{dest}"] if audit else []
     if tool == "plain":
         return ["dotnet", "vstest", dll, *extra]
-    if tool in ("droplet", "previous"):
-        reports = ["--branch-report", dest / "branches.json"] if audit else []
-        return [DROPLET if tool == "droplet" else baseline, dll, "--include", module + ".dll",
+    if tool == "droplet":
+        reports = ["--branch-report", dest / "branches.json"] if audit else ["--timings"]
+        if compatibility:
+            reports += ["--coverlet-version", compatibility]
+        return [DROPLET, dll, "--include", module + ".dll",
                 "--output", dest / "coverage.cobertura.xml", *reports,
                 "--", "dotnet", "vstest", "@target", *extra]
     args = subprocess.list2cmdline(["vstest", str(dll), *extra])
@@ -89,10 +127,10 @@ def command(tool, dll, module, dest, audit, baseline=None):
             "--format", "cobertura", *reports, "--output", str(dest) + os.sep]
 
 
-def invoke(inputs, tool, dest, original, audit, baseline=None):
+def invoke(inputs, tool, dest, original, audit, compatibility=None):
     repo, dll, module = inputs
     dest.mkdir(parents=True)
-    cmd = command(tool, dll, module, dest, audit, baseline)
+    cmd = command(tool, dll, module, dest, audit, compatibility)
     log = dest / "run.log"
     # Drain a pipe during the run, avoiding waitpid timeout polling in Python.
     start = perf_counter_ns()
@@ -123,22 +161,18 @@ def cases(trx):
     return Counter((case_name(r.attrib["testName"]), r.attrib["outcome"]) for r in results)
 
 
-def audit(inputs, dest, original, baseline=None):
+def audit(inputs, dest, original, compatibility=None):
     reports = {}
     counts = {}
     tests = {}
-    for tool in (*TOOLS, "previous") if baseline else TOOLS:
-        _, counts[tool], reports[tool] = invoke(inputs, tool, dest / tool, original, True, baseline)
+    for tool in TOOLS:
+        _, counts[tool], reports[tool] = invoke(inputs, tool, dest / tool, original, True, compatibility)
         tests[tool] = cases(dest / tool / "tests.trx")
         check_equal(f"{tool} tests", counts["plain"], counts[tool])
         check_equal(f"{tool} test names and results", tests["plain"], tests[tool])
     repo, _, module = inputs
     stats = compare(repo, module, reports["coverlet"], reports["droplet"],
                     dest / "coverlet/coverage.json", dest / "droplet/branches.json")
-    if baseline:
-        previous = compare(repo, module, reports["coverlet"], reports["previous"],
-                           dest / "coverlet/coverage.json", dest / "previous/branches.json")
-        check_equal("previous Droplet coverage", stats, previous)
     stats["passed"], stats["skipped"] = counts["plain"]
     stats["test_cases_sha256"] = digest(tests["plain"])
     return stats, counts["plain"], reports["coverlet"]
@@ -151,42 +185,40 @@ def main():
     parser.add_argument("--reuse", action="store_true", help="reuse previously built, pinned checkouts in --work")
     parser.add_argument("--only", action="append", choices=PROJECTS, help="choose one or more suites")
     parser.add_argument("--rounds", type=int, default=12, help="rounds per suite, 0 to audit only")
-    parser.add_argument("--baseline", type=Path, help="also audit and time a previous Droplet executable")
+    parser.add_argument("--framework", choices=SDK, default="net10.0", help="target test framework")
     args = parser.parse_args()
     if args.rounds < 0:
         parser.error("--rounds must be nonnegative")
-    os.environ.update(DOTNET_CLI_UI_LANGUAGE="en-US", DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
+    configure()
     work = args.work.resolve()
     work.mkdir(parents=True, exist_ok=True)
     logs = Path(tempfile.mkdtemp(dir=work, prefix="reports-"))
     print(f"Reports and logs in {logs}", flush=True)
     args.out.mkdir(parents=True)
-    versions = {"dotnet_sdk": output("dotnet", "--version"),
+    versions = {"framework": args.framework, "dotnet_sdk": SDK[args.framework],
                 "dotnet_runtimes": [r.split()[1] for r in output("dotnet", "--list-runtimes").splitlines()
                                     if r.startswith("Microsoft.NETCore.App ")],
                 "droplet": output(DROPLET, "--version"), "coverlet": output("coverlet", "--version")}
-    if not versions["coverlet"].startswith("6.0.4."):
-        parser.error("install coverlet.console 6.0.4")
-    baseline = args.baseline.resolve() if args.baseline else None
-    if baseline:
-        versions["previous"] = output(baseline, "--version")
-    tools = (*TOOLS, "previous") if baseline else TOOLS
-    schedule = list(orders(tools))
+    release = ".".join(versions["coverlet"].split(".")[:3])
+    if release not in COVERLET_10 and not (release == "6.0.4" and args.framework == "net8.0"):
+        parser.error("install coverlet.console 10.0.0 through 10.1.1 (6.0.4 also supported on net8.0)")
+    default = "6.0.4" if args.framework == "net8.0" else "10.1.1"
+    compatibility = None if release == default else release
+    schedule = list(orders(TOOLS))
     print(versions, flush=True)
-    builds = {name: prepare(work, name, args.reuse) for name in (args.only or PROJECTS)}
-    for repo, _, _ in builds.values():
-        check_equal(f"{repo.name} SDK", versions["dotnet_sdk"], output("dotnet", "--version", cwd=repo))
+    builds = {name: prepare(work, name, args.reuse, args.framework) for name in (args.only or PROJECTS)}
     stats = {}
     data = {"versions": versions, "rounds": args.rounds, "order": "balanced", "projects": stats}
     with (args.out / "results.csv").open("x", newline="") as stream:
         csv_file = csv.writer(stream, lineterminator="\n")
-        csv_file.writerow(["project", "round", "position", "tool", "milliseconds"])
+        csv_file.writerow(["project", "round", "position", "tool", "milliseconds",
+                           "prepare_ms", "command_ms", "report_ms"])
         for name, inputs in builds.items():
             original = binaries(inputs[1].parent)
             print(f"{name} · auditing tests and coverage", flush=True)
-            record, expected, reference = audit(inputs, logs / name / "audit", original, baseline)
+            record, expected, reference = audit(inputs, logs / name / "audit", original, compatibility)
             stats[name] = record
-            record["commit"] = PROJECTS[name]["commit"]
+            record["commit"] = revision(PROJECTS[name], args.framework)
             record["test_dll_sha256"] = original[inputs[1].name]
             record["module_dll_sha256"] = original[inputs[2] + ".dll"]
             print(f"{name} · {expected} passed/skipped, lines and branches {reference.totals}", flush=True)
@@ -194,14 +226,18 @@ def main():
                 order = schedule[i % len(schedule)]
                 for pos, tool in enumerate(order, 1):
                     dest = logs / name / str(i + 1) / tool
-                    ms, counts, report = invoke(inputs, tool, dest, original, False, baseline)
+                    ms, counts, report = invoke(inputs, tool, dest, original, False, compatibility)
                     check_equal(f"{dest} tests", expected, counts)
                     if report is not None:
                         check_equal(f"{dest} line hits", reference.lines, report.lines)
                         check_equal(f"{dest} branch counts", reference.conditions, report.conditions)
                         check_equal(f"{dest} totals", reference.totals, report.totals)
                     print(f"{name} {i+1}/{args.rounds} {tool} {ms:.1f} ms", flush=True)
-                    csv_file.writerow([name, i + 1, pos, tool, f"{ms:.3f}"])
+                    phases = ("", "", "")
+                    if tool == "droplet":
+                        [phases] = re.findall(r"^droplet   prepare (\d+)ms   command (\d+)ms   report (\d+)ms$",
+                                              (dest / "run.log").read_text(), re.MULTILINE)
+                    csv_file.writerow([name, i + 1, pos, tool, f"{ms:.3f}", *phases])
                     stream.flush()
             (args.out / "audit.json").write_text(json.dumps(data, indent=2) + "\n")
 

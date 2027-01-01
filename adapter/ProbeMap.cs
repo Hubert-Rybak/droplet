@@ -15,6 +15,10 @@ internal sealed class ProbeMap(bool direct)
     internal int Count => points.Count;
     internal int Allocate() => slots++;
 
+    // A selected assembly can have every type or member excluded. Preserve
+    // the package in the manifest without inventing a source line or a slot.
+    internal void EmptyPackage(string module) => documents.Add((module, ""), documents.Count);
+
     internal void Record(string module, int slot, SequencePoint location, Outcome? branch, bool listed)
     {
         var doc = (module, location.Document.Url);
@@ -33,19 +37,19 @@ internal sealed class ProbeMap(bool direct)
         }
         points.Add(new(slot, file, line, branch == null ? location.EndLine : line,
             branch?.Origin.Offset ?? -1, branch?.Destination.Offset ?? 0,
-            branch?.Path ?? 0, branch?.Ordinal ?? 0, listed));
+            branch?.Path ?? 0, branch?.Ordinal ?? 0, listed, branch?.Reachable ?? true));
     }
 
-    internal void Write(string root)
+    internal void Write(string root, CoverletProfile? profile)
     {
         using (var stream = File.Create(Path.Combine(root, "hits"))) stream.SetLength(slots);
         using var map = new BinaryWriter(File.Create(Path.Combine(root, "map")));
-        map.Write("DRP3"u8);
+        map.Write("DRP4"u8);
         map.Write(documents.Count);
         foreach (var doc in documents.OrderBy(entry => entry.Value))
         {
             WriteName(doc.Key.Module);
-            WriteName(doc.Key.File);
+            WriteName(profile?.Resolve(doc.Key.File) ?? doc.Key.File);
         }
         map.Write(slots);
         map.Write(points.Count);
@@ -63,6 +67,7 @@ internal sealed class ProbeMap(bool direct)
             map.Write(p.Path);
             map.Write(p.Ordinal);
             map.Write(p.Listed);
+            map.Write(p.Reachable);
         }
         foreach (var alias in aliases)
         {
@@ -79,5 +84,5 @@ internal sealed class ProbeMap(bool direct)
     }
 
     private readonly record struct Point(int Slot, int File, int Start, int End, int Offset,
-        int Target, int Path, int Ordinal, bool Listed);
+        int Target, int Path, int Ordinal, bool Listed, bool Reachable);
 }

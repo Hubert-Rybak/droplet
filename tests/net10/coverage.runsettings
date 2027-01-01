@@ -1,0 +1,21 @@
+<RunSettings>
+  <RunConfiguration>
+    <TestCaseFilter>Category!=Slow</TestCaseFilter>
+  </RunConfiguration>
+  <DataCollectionRunSettings>
+    <DataCollectors>
+      <DataCollector friendlyName="XPlat Code Coverage">
+        <Configuration>
+          <Include>[Rules]*</Include>
+          <Exclude>[Rules]Shipping.Infrastructure</Exclude>
+          <ExcludeByAttribute>Shipping.Omit,CompilerGenerated</ExcludeByAttribute>
+          <ExcludeByFile>**/Generated.cs</ExcludeByFile>
+          <SkipAutoProps>true</SkipAutoProps>
+          <IncludeTestAssembly>false</IncludeTestAssembly>
+          <SingleHit>true</SingleHit>
+          <Format>cobertura,json</Format>
+        </Configuration>
+      </DataCollector>
+    </DataCollectors>
+  </DataCollectionRunSettings>
+</RunSettings>

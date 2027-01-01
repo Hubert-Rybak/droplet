@@ -1,0 +1,125 @@
+{
+  "versions": {
+    "framework": "net8.0",
+    "dotnet_sdk": "8.0.428",
+    "dotnet_runtimes": [
+      "8.0.34"
+    ],
+    "droplet": "droplet 0.4.0",
+    "coverlet": "10.0.0.1+3965a84fdb"
+  },
+  "rounds": 0,
+  "order": "balanced",
+  "projects": {
+    "GuardClauses": {
+      "files": 13,
+      "lines": [
+        167,
+        408
+      ],
+      "branches": [
+        230,
+        246
+      ],
+      "lines_sha256": "58f44009c5d927dda7d3101fd0590311ff586109a6d9aca45841daa2eff66c43",
+      "branches_sha256": "c0a16a5fa75e4f6b43cce6db8a667d969e80ef61df2d1f43620deb86f74db22b",
+      "unreachable": 0,
+      "xml_outcomes": 246,
+      "xml_conditions_sha256": "ec3072228b5e0ed00101ef39ef2273ae0cbb9c8dd3689ac55d43a24fd7c67bf1",
+      "passed": 957,
+      "skipped": 0,
+      "test_cases_sha256": "e4b5876ab609030d3d01eacd493caaed4d5d82facc22e1564bd59dae9a531cd5",
+      "commit": "ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5",
+      "test_dll_sha256": "0838f0700f1381601ba937c765c2452a46c7b4fa1d2d69e4283d65283df60a64",
+      "module_dll_sha256": "65f655e22ff454098bca9752742c9ba11351c86b272c5028f232a3b97add9df0"
+    },
+    "FluentValidation": {
+      "files": 122,
+      "lines": [
+        3812,
+        4062
+      ],
+      "branches": [
+        5504,
+        7705
+      ],
+      "lines_sha256": "110161925b7200bd984f6bc3acf27e9a33fb767ff33e986d7af839693449aed4",
+      "branches_sha256": "5f25ce313d8a4f21b3ac3612db18872128310307faf594716e87e96e572fff81",
+      "unreachable": 0,
+      "xml_outcomes": 7693,
+      "xml_conditions_sha256": "6d2bfe4d0fa3c97976794f05d045d2cbe545a06988d2c48c3935eae487be0d4d",
+      "passed": 927,
+      "skipped": 1,
+      "test_cases_sha256": "f68bd70092e330fe90fefca8c62e2df274f96a3de43608500569d044029678b8",
+      "commit": "c8c6400fa2f467d65669b78804613d44066c1c33",
+      "test_dll_sha256": "b574a6135682178fece558d3f22a53f8d6ea54d242d08033a38fa1b5328d0fb2",
+      "module_dll_sha256": "0f72a2a70d4058c6cf72c50d9c4777dd5f91901231e500bc26ac3af0d9b9ea1e"
+    },
+    "MoreLINQ": {
+      "files": 120,
+      "lines": [
+        2472,
+        3286
+      ],
+      "branches": [
+        2333,
+        2834
+      ],
+      "lines_sha256": "1b865c8dddfbbbb364da156a2a4b77325034d24f897cb32fc7aaf9034f2a47b6",
+      "branches_sha256": "c5338a17d35b56eb468e58aa1e392c67fcfd687dc2334c26cb99c75abac18bef",
+      "unreachable": 0,
+      "xml_outcomes": 2805,
+      "xml_conditions_sha256": "aaaee49427086132a3e537ae0dcbe3911be7118a01b374a1b0c6aeeb4b0be74b",
+      "passed": 2364,
+      "skipped": 2,
+      "test_cases_sha256": "9da750335850628d772f80f76e77e8eaf47bde48dbba47c3a3590efbb09be679",
+      "commit": "9e8073d8b502fbc91697d3cdb25b97a23d71a6c4",
+      "test_dll_sha256": "556b388fdb09661651bfb6af1398fcf519b8c8118a42ac0e01b0f01db65306ae",
+      "module_dll_sha256": "e753e9f865203c1e4c59d2ef3338a369e9838f5b75a5997a049ad38b0877f66b"
+    },
+    "AutoMapper": {
+      "files": 72,
+      "lines": [
+        3600,
+        3811
+      ],
+      "branches": [
+        2049,
+        2234
+      ],
+      "lines_sha256": "dafad0ee3b975e355afb43e5552fb28f9d78c43be54dd8bcffea03120a77dca5",
+      "branches_sha256": "059a2eae84cf45cf0254e1997e7c1c4ffc74ef0248bc01d82aba4955e1ad2af3",
+      "unreachable": 0,
+      "xml_outcomes": 2218,
+      "xml_conditions_sha256": "8e34fec0445f643aac1bbbb436d32cf08a62454366cced1319ad682c987196b2",
+      "passed": 1177,
+      "skipped": 0,
+      "test_cases_sha256": "05dfa59c5553206ea6a1f057c4a0ac121a99b53b2c4ed343a996528b35333368",
+      "commit": "f13753466880413af7e4b2f642240ee06514544a",
+      "test_dll_sha256": "a732fc535f8be31afe5c7ef49b3b862b0c6e371ec8b825079931eb0781d2e291",
+      "module_dll_sha256": "f9276ddf8bcbc766795dd15a01e338051ea08efc17bc2bcd8f992fb92b588639"
+    },
+    "MediatR": {
+      "files": 18,
+      "lines": [
+        560,
+        623
+      ],
+      "branches": [
+        271,
+        352
+      ],
+      "lines_sha256": "83849ee9468f32a3ea0d6824a3ab3f2c28c957c00f1059419c5af2e45a7fd343",
+      "branches_sha256": "46afb06095442328fe9f8d0739a2416cdb41d8d0d433eaf589281c5ae120bd58",
+      "unreachable": 0,
+      "xml_outcomes": 352,
+      "xml_conditions_sha256": "024d6d01c04232483697bb9db1cb099e83e8702ce28b1f67bc932d291f344dd5",
+      "passed": 155,
+      "skipped": 2,
+      "test_cases_sha256": "517142ba00532be7ad056882302a2897311158fc4326b5bf7475f4dc1d808c4e",
+      "commit": "fb309026775ef953a64fb5339d074426c1ad2c37",
+      "test_dll_sha256": "0928c92cf4d330b16d947587365efcb3d43e11c752ee3e372406dd4f6d662d1f",
+      "module_dll_sha256": "6b7b83ac9a04bd07f6da41ce925b8651d7eaa48767f5cecf20901ae237e57951"
+    }
+  }
+}

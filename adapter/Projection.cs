@@ -12,7 +12,7 @@ internal sealed class Projection
     private readonly Dictionary<(string File, int Line), MethodDefinition> owners = new();
     private readonly HashSet<TypeDefinition> folded = new();
 
-    internal Projection(List<MethodPlan> plans, bool direct)
+    internal Projection(List<MethodPlan> plans, bool direct, bool modern)
     {
         if (direct) return;
         // A shared line without decisions can still contain a nested span.
@@ -21,7 +21,8 @@ internal sealed class Projection
             .Select(b => b.Location.Document.Url).ToHashSet();
         foreach (var plan in plans)
         {
-            foreach (var p in plan.Method.DebugInformation.SequencePoints)
+            IEnumerable<SequencePoint> points = modern ? plan.Points.Values : plan.Method.DebugInformation.SequencePoints;
+            foreach (var p in points)
             {
                 if (p.IsHidden || !documents.Contains(p.Document.Url)) continue;
                 for (int n = p.StartLine; n <= p.EndLine; ++n)

@@ -6,7 +6,8 @@
 
 <p align="center">
   <a href="https://github.com/Hubert-Rybak/droplet/actions/workflows/ci.yml"><img src="https://github.com/Hubert-Rybak/droplet/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
-  <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/Blood-0.0.28-dc233e" alt="Blood 0.0.28"></a>
+  <a href="#coverlet-compatibility"><img src="https://img.shields.io/badge/.NET-8%20%7C%2010-512bd4" alt=".NET 8 and 10"></a>
+  <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/Blood-0.0.29-dc233e" alt="Blood 0.0.29"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555" alt="MIT license"></a>
 </p>
 
@@ -17,18 +18,14 @@
   <a href="#benchmarks">Benchmarks</a>
 </p>
 
-**Droplet** is a command-line alternative to Coverlet for prebuilt .NET tests. It reports line and branch coverage, writes Cobertura XML and fails the job when coverage falls below your thresholds. No project edits, MSBuild targets or test collector packages are required.
+**Droplet** measures line and branch coverage for prebuilt .NET tests. Run it in CI to produce Cobertura XML, print missed lines and fail a build below your thresholds. One Linux x64 CLI covers .NET 8 and .NET 10.
 
-Droplet instruments a private copy of your build output. Two jobs can measure the same binaries at once, and a killed job leaves the originals untouched.
-
-> **Early release** · Linux x64 with glibc and .NET 8. Use IL assemblies with matching portable or embedded PDBs. See [coverage semantics](#what-counts-as-covered) before moving an existing gate.
+Droplet instruments a private copy of the test output. Concurrent jobs can use the same build, and the original DLLs and symbols stay untouched even if the runner stops.
 
 <details>
 <summary>Watch the 40-second demo here without sound</summary>
 
-![A branch gate fails at 50%, then passes at 100% after adding a negative input. The film shows the shared hit map and two measured CLI comparisons from 0.1.0.](media/demo.webp)
-
-The timing cards in the original demo show Droplet 0.1.0. See the [current benchmarks](#benchmarks) for 0.3.0.
+![A branch gate fails at 50%, then passes at 100% after adding a negative input. The film shows the shared hit map and .NET 10 timings for AutoMapper and MediatR.](media/demo.webp)
 
 [Download the full video with sound](https://github.com/Hubert-Rybak/droplet/raw/refs/heads/master/media/droplet.mp4) · [Text version](media/demo.md)
 
@@ -36,7 +33,7 @@ The timing cards in the original demo show Droplet 0.1.0. See the [current bench
 
 ## Quick start
 
-Download **droplet-linux-x64** from a [successful CI run](https://github.com/Hubert-Rybak/droplet/actions/workflows/ci.yml?query=branch%3Amaster+is%3Asuccess). Unzip the artifact, then run these commands inside the extracted folder. Keep `droplet` and `droplet-il` together.
+Download **droplet-linux-x64** from a [successful CI run](https://github.com/Hubert-Rybak/droplet/actions/workflows/ci.yml?query=branch%3Amaster+is%3Asuccess). Unzip the artifact and run these commands inside it. Keep `droplet` and its native helper `droplet-il` together.
 
 ```bash
 sha256sum -c droplet-linux-x64.tar.gz.sha256
@@ -46,30 +43,37 @@ export PATH="$HOME/.local/opt/droplet:$PATH"
 droplet --version
 ```
 
-With the repository’s .NET 8.0.428 SDK on your path, try the [included xUnit suite](tests/Suite) from the repository root.
+With a .NET SDK on `PATH`, pass the **test DLL** first, then name each product DLL beside it. Use the runtime matching the test DLL. A .NET 10 job can run with only .NET 10 installed.
 
 ```bash
-dotnet build tests/Suite -c Release
-droplet tests/Suite/bin/Release/net8.0/Suite.dll --include Ledger.dll --show-missing
+droplet tests/Store.Tests/bin/Release/net10.0/Store.Tests.dll \
+  --include Store.dll --include Pricing.dll --show-missing
+```
+
+The default command is `dotnet vstest @target`. Droplet substitutes the staged test DLL. You can use an existing build without adding a package, an MSBuild target or a collector to the project.
+
+### Try it in this repository
+
+```bash
+dotnet build tests/net10/Suite -c Release
+droplet tests/net10/Suite/bin/Release/net10.0/ModernTests.dll \
+  --settings tests/net10/coverage.runsettings
 ```
 
 ```text
-Ledger.dll  tests/Ledger/Quote.cs
-  missed lines: 8, 12
-  branches at: 7 (1/2 taken)
-droplet   lines 2/4 (50%)   branches 1/2 (50%)   coverage.cobertura.xml
+droplet   lines 37/43 (86.04%)   branches 20/36 (55.55%)   coverage.cobertura.xml
 ```
 
-The test calls [`Quote.Price(4)`](tests/Ledger/Quote.cs#L5-L12). It covers the normal return and misses the exception for a negative count. The other missed line belongs to an unused method.
+The [example settings](tests/net10/coverage.runsettings) select `Rules.dll`, omit generated code and skip the slow test. [The other tests](tests/net10/Suite/ShippingTests.cs) exercise a conditional, a local function and a catch block. The suite also includes [async iterators, switches and shared source lines](tests/Decisions/Prices.cs).
 
 ## CI
 
-After your build, point Droplet at the **test DLL** and select the **product DLLs** beside it. The default command is `dotnet vstest @target`. This example assumes Droplet is installed on the runner.
+After building your tests, add a coverage step and keep the report even when a test or gate fails.
 
 ```yaml
 - name: Test with coverage
   run: |
-    droplet tests/Store.Tests/bin/Release/net8.0/Store.Tests.dll \
+    droplet tests/Store.Tests/bin/Release/net10.0/Store.Tests.dll \
       --include Store.dll --include Pricing.dll \
       --min-line 85 --min-branch 75 --show-missing \
       --output artifacts/coverage.cobertura.xml
@@ -82,7 +86,7 @@ After your build, point Droplet at the **test DLL** and select the **product DLL
     if-no-files-found: warn
 ```
 
-Run in a clean workspace or use a unique output path per job. A failed setup leaves any older report in place. Droplet writes a fresh report atomically after the test process exits, including when tests fail.
+Use a clean workspace or a unique output path per job. Droplet publishes a fresh report atomically after the test process exits. A setup failure leaves any older report in place.
 
 | Result | Exit status |
 | --- | --- |
@@ -91,119 +95,105 @@ Run in a clean workspace or use a unique output path per job. A failed setup lea
 | Invalid arguments, instrumentation error, report error or no lines hit after successful tests | `2` |
 | Coverage below a requested minimum | `3` |
 
-### Custom runners
+### Coverlet compatibility
 
-Pass a command after `--` with a standalone `@target`. Droplet replaces it with the absolute path to the staged DLL and passes the remaining arguments directly. The working directory stays the same. Wait for all test processes to finish before your command returns.
+| Test target | Default with `--include` | Default with `--settings` |
+| --- | --- | --- |
+| .NET 10 | Coverlet 10.1.1 | Coverlet 10.1.1 |
+| .NET 8 | Coverlet 6.0.4 | Coverlet 10.1.1 |
+
+**Using XPlat Code Coverage in CI?** Reuse your `.runsettings` file and pass your Coverlet package version if it differs from the default. The same Droplet binary supports `10.0.0`, `10.0.1`, `10.1.0` and `10.1.1` on both runtimes. Droplet does not need Coverlet installed.
 
 ```bash
-dotnet build tests/Runner -c Release
-droplet tests/Runner/bin/Release/net8.0/Runner.dll \
-  --include Ledger.dll --min-branch 100 -- dotnet @target negative
+droplet tests/Store.Tests/bin/Release/net10.0/Store.Tests.dll \
+  --settings coverage.runsettings --coverlet-version 10.1.0 \
+  --output artifacts/coverage.cobertura.xml
 ```
 
-Remove `negative` to see the branch gate fail with exit status 3. Add it back to cover both outcomes.
+Patch versions matter. Coverlet 10.0.1 changed how jumps are counted. Version 10.1.0 filters more compiler-generated branches, including generic delegate caches. Version 10.1.1 keeps local functions when excluding `CompilerGenerated` and removes unreachable branches from the denominator.
+
+- With `--settings`, Droplet discovers managed DLLs beside the test DLL. Repeated `--include` arguments narrow that set. `IncludeTestAssembly` defaults to false.
+- The XPlat configuration supports `Include`, `Exclude`, `ExcludeByAttribute`, `ExcludeByFile`, `SkipAutoProps`, `IncludeTestAssembly` and `ExcludeAssembliesWithoutSources` (`MissingAll`, `MissingAny`, `None`). It can resolve deterministic PDB paths using an adjacent Coverlet source-root mapping. For builds without local sources, set `ExcludeAssembliesWithoutSources` to `None`.
+- Droplet accepts `Format` and `SingleHit` in shared settings. Its output is always binary hit coverage in Cobertura, with optional branch JSON. Unknown coverage options fail before running tests.
+- The default VSTest command applies `RunConfiguration/TestCaseFilter`. Droplet does not launch the collector or forward other VSTest settings. Supply your own test filter and runner arguments after `--` for a custom command.
+
+### Custom runners
+
+Pass a command after `--` with a standalone `@target`. Droplet replaces that argument with the absolute staged path. The working directory stays the same. Wait for every worker before returning from the command.
+
+```bash
+droplet tests/Store.Tests/bin/Release/net10.0/Store.Tests.dll \
+  --include Store.dll --branch-report artifacts/branches.json \
+  -- dotnet vstest @target --TestCaseFilter:Category=Unit --Logger:trx
+```
 
 | Option | Behavior |
 | --- | --- |
-| `--include NAME` | Select a DLL by filename. Required and repeatable. |
+| `--include NAME` | Select a DLL by filename. Repeat for more modules. Required without `--settings`. |
+| `--settings FILE` | Apply XPlat selection rules from a `.runsettings` file. |
+| `--coverlet-version V` | Select coverage rules for a specific [Coverlet 10 release](#coverlet-compatibility). |
 | `--output PATH` | Write Cobertura XML. Defaults to `coverage.cobertura.xml`. |
 | `--source-root PATH` | Strip a PDB document prefix. Defaults to the current directory. Use `/_/` for builds mapped there. |
 | `--min-line N`, `--min-branch N` | Minimum integer percentages from 0 to 100 across all selected modules. |
-| `--branch-mode MODE` | Use `coverlet` (default) for destination hits or `edge` for direct path probes. |
-| `--branch-report PATH` | Also save JSON with one record per reported outcome. Use a separate output path. |
+| `--branch-mode MODE` | Use `coverlet` (default) or `edge` for direct path probes. Edge mode requires explicit modules and cannot use Coverlet settings or a version override. |
+| `--branch-report PATH` | Save JSON with one record per reported outcome. Use a separate output path. |
 | `--show-missing` | Print missed line ranges and incomplete branch counts by file. |
 | `--timings` | Print preparation, command and report times in milliseconds to standard error. |
 | `--help`, `--version` | Show usage or the installed version. |
 
-Use `--timings` to investigate a slow CI job. Preparation includes framework discovery, copying the build output and rewriting IL. Command time includes the test runner and its children. Report time includes aggregation, report writing and the coverage gates. The three intervals exclude CLI startup and final cleanup.
-
 ## Benchmarks
 
-### Five open-source .NET test suites
+Across five .NET 10 projects, Droplet and Coverlet Console 10.1.1 agreed on **every line and branch outcome**. Both counted **10,650 of 12,252 lines** and **8,244 of 9,770 branches** as covered. Plain VSTest and both coverage tools passed the same 5,601 tests and skipped five.
 
-Droplet 0.3.0 and Coverlet Console 6.0.4 agreed on every hit and miss across **12,190 executable lines and 13,387 branch outcomes** in 345 files. VSTest reported 5,580 passes and five skips per configuration. The audit also matched the original IL offsets and paths of all outcomes, including the 57 that Coverlet omits from per-line XML annotations.
+Droplet’s median wall time was lower on all five suites, by **7.8% on AutoMapper** and **5.5% on MediatR**. MoreLINQ saw the largest reduction, from 10.76 seconds to 7.38 seconds.
 
-Droplet 0.3.0 took **5.0% to 25.2% less time than Coverlet** by median across the five suites. On **AutoMapper**, the median was 8.71 s, down from 10.11 s with Droplet 0.2.0. The new version finished ahead of Coverlet in 17 of 24 rounds.
+| Project | Lines | Branches | Droplet | Coverlet | vs Coverlet |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 167/408 | 214/246 | 3.86 s | 5.48 s | -29.6% |
+| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 3,812/4,062 | 3,779/4,547 | 10.15 s | 13.13 s | -22.8% |
+| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/d217ab1e8eac68247650c27e977b767dd66bcab0) | 2,511/3,348 | 2,025/2,445 | 7.38 s | 10.76 s | -31.4% |
+| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 3,600/3,811 | 1,984/2,204 | 8.75 s | 9.48 s | -7.8% |
+| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 560/623 | 242/328 | 23.62 s | 24.99 s | -5.5% |
 
-On **MediatR**, the median was 24.35 s with Droplet 0.3.0 and 25.64 s with Coverlet. The difference between Droplet versions was small. The clearest gain came [before the tests started](#what-changed-in-030), where preparation fell from 574 ms to 87 ms.
-
-| Project | Lines | Branches | 0.2.0 | 0.3.0 | Coverlet | vs 0.2.0 | vs Coverlet |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| [AutoMapper](https://github.com/AutoMapper/AutoMapper/tree/f13753466880413af7e4b2f642240ee06514544a) | 3,600/3,811 | 2,049/2,234 | 10.11 s | 8.71 s | 10.42 s | -13.8% | -16.5% |
-| [MediatR](https://github.com/jbogard/MediatR/tree/fb309026775ef953a64fb5339d074426c1ad2c37) | 560/623 | 274/364 | 24.20 s | 24.35 s | 25.64 s | +0.6% | -5.0% |
-| [GuardClauses](https://github.com/ardalis/GuardClauses/tree/ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5) | 167/408 | 230/246 | 4.04 s | 3.25 s | 4.34 s | -19.6% | -25.2% |
-| [FluentValidation](https://github.com/FluentValidation/FluentValidation/tree/c8c6400fa2f467d65669b78804613d44066c1c33) | 3,812/4,062 | 5,504/7,705 | 11.26 s | 10.50 s | 12.89 s | -6.8% | -18.6% |
-| [MoreLINQ](https://github.com/morelinq/MoreLINQ/tree/9e8073d8b502fbc91697d3cdb25b97a23d71a6c4) | 2,472/3,286 | 2,334/2,838 | 10.67 s | 9.61 s | 12.22 s | -9.9% | -21.4% |
-
-Lines and branches show covered / total for all collectors. Times are **medians of 24 complete runs** on a shared Linux x64 worker with .NET 8.0.34. Both Droplet versions were built with Blood 0.0.28. The last two columns show how much more or less time 0.3.0 took against each reference. Negative means faster. Percentages use unrounded medians. Each round included plain VSTest and all three coverage runs in a different order.
-
-### What changed in 0.3.0
-
-The IL adapter now starts as a native executable, buffers portable symbols and builds each instruction list in one pass. In the default mode, lines and branch destinations at the same instruction share one store. Separate report entries keep their original source locations and branch identities.
-
-| Preparation only | Stores before → after | 0.2.0 | 0.3.0 | Change |
-| --- | ---: | ---: | ---: | ---: |
-| AutoMapper | 6,460 → 5,315 | 1,073 ms | 284 ms | −73.5% |
-| MediatR | 1,055 → 839 | 574 ms | 87 ms | −84.9% |
-
-The separate preparation benchmark measures staging and instrumentation. In all 120 pairs across the five suites, 0.3.0 finished this work sooner. Removing the storage metadata left byte-for-byte identical logical probe maps. Test execution accounts for most of a full run. Use `--timings` to see that split on your runner.
-
-[Reproduce the comparison](benchmarks/real) · [Raw timings](benchmarks/real/results.csv) · [Preparation pairs](benchmarks/real/preparation.csv) · [Coverage audit](benchmarks/real/audit.json) · [Pinned revisions](benchmarks/real/projects.json)
+Times are medians of 24 complete CLI runs per tool on a shared Linux x64 host. Each round includes plain VSTest and both coverage tools in a balanced order. A negative percentage means less time than Coverlet. The [full results](benchmarks/real/README.md) include plain test times, variation between runs and the .NET 8 measurements.
 
 <details>
-<summary>All 480 timings, including plain VSTest</summary>
+<summary>See every .NET 10 timing sample</summary>
 
-![Elapsed time by project and tool, with one dot per run and a vertical marker for the median](benchmarks/real/timings.svg)
-
-Every timed XML report was checked for matching totals, source-line hits and per-line branch counts. Both collectors wrote Cobertura XML. Coverlet used `--single-hit` to match Droplet’s binary hits. The suites ran unfiltered. MediatR ran serially to isolate shared test settings. AutoMapper needed a Linux build-script fix to locate its API reference DLL.
-
-[Interquartile ranges and paired comparisons](benchmarks/real#variation-between-runs) · [Profile captures](benchmarks/real#profiling-the-coverage-process)
+![Elapsed seconds for plain VSTest, Droplet and Coverlet on five projects, with medians marked](benchmarks/real/timings.svg)
 
 </details>
 
-<details>
-<summary>Startup, hot loop and synthetic benchmarks</summary>
+The [compatibility matrix](benchmarks/real/README.md#coverage-across-releases) covers all four Coverlet 10 releases on both frameworks and Coverlet 6.0.4 on .NET 8. MoreLINQ uses an upstream revision with .NET 10 support because its .NET 8 tag does not compile unchanged on .NET 10.
 
-| Workload | Plain | Droplet | Coverlet | Time saved vs Coverlet |
-| --- | ---: | ---: | ---: | ---: |
-| startup | 75.9 ms | 144.4 ms | 897.3 ms | 83.9% |
-| 20M calls | 93.7 ms | 136.8 ms | 983.2 ms | 86.1% |
-| 1000 methods | 91.4 ms | 202.4 ms | 1,217.3 ms | 83.4% |
-| xUnit | 2,197.7 ms | 2,335.1 ms | 2,934.8 ms | 20.4% |
-
-These are median wall times across 12 recorded runs per tool after one warm-up. These fixtures measure the full CLI, including the target process and writing Cobertura. The harness checked every line hit and per-line branch count.
-
-[Methodology and reproduction](benchmarks/README.md) · [Raw timings](benchmarks/results.csv) · [Harness](benchmarks/run.py)
-
-</details>
+[Coverage audit](benchmarks/real/audit.json) · [Raw timings](benchmarks/real/results.csv) · [Native profiles](benchmarks/real/README.md#native-preparation-profile) · [Small workloads](benchmarks/README.md)
 
 ## What counts as covered?
 
-- **Lines.** Each visible PDB sequence point contributes its inclusive line range. Overlapping ranges count once per assembly, document and line. A strictly nested statement has its own hit, so evaluating a switch expression leaves unselected arms uncovered.
-- **Branches.** A conditional jump has two outcomes. A switch has one per table slot plus the default. By default, Droplet follows Coverlet’s destination-based accounting. If several paths reach one instruction, reaching it credits each of them. Use `--branch-mode edge` to count only the paths actually taken. This can change the denominator and the result of a CI gate.
-- **Gates.** Counts are compared before rounding. A module set with no branches satisfies the branch gate. A successful command with no line hits returns a tool error to catch runs that bypassed the staged binaries.
-- **Exclusions.** Droplet recognizes `ExcludeFromCodeCoverage` on assemblies, types, methods and properties. Explicitly selecting an excluded assembly is an error.
+- **Lines** come from visible PDB sequence points. Each assembly, document and line counts once. A nested statement has its own hit, so evaluating a switch expression leaves unselected arms uncovered.
+- **Branches** have one outcome per path, including the default switch path. Since 10.0.1, Coverlet can distinguish a jump from ordinary fall-through to the same instruction. Earlier versions can credit both arrivals. Droplet follows the selected rules. Use `--branch-mode edge` to count individual paths directly.
+- **Gates** compare counts before rounding. A module set with no branches satisfies the branch gate. A successful command with no line hits returns a tool error to catch runs that bypassed the staged binaries.
+- **Exclusions** include `ExcludeFromCodeCoverage` on assemblies, types, methods and properties. Under Coverlet 10 rules, a selected assembly whose members are all filtered out can appear as an empty package. A selection with no visible code fails.
 
-For example, consider `(text ?? fallback ?? "").Length`. With a non-null `text`, both jumps share the destination that reads `Length`. The [regression test](tests/Decisions/Prices.cs#L8) records **2/4** outcomes in the default mode and **1/4** in edge mode.
+Use `--branch-report branches.json` to inspect `module`, `file`, `line`, `ordinal`, `offset`, `target`, `path`, `hit`, `listed` and `reachable`. Offsets refer to the original IL. A generated method can contribute a branch to totals without owning its source line in Cobertura. These outcomes have `listed: false`. With 10.1.1 rules, unreachable outcomes remain in the JSON with `reachable: false` and count toward neither coverage totals nor thresholds.
 
-Use `--branch-report branches.json` to inspect `module`, `file`, `line`, `ordinal`, `offset`, `target`, `path`, `hit` and `listed`. Offsets refer to the original IL within a method. When generated methods share a line, Coverlet can count a branch in the total without listing it on that XML line. These outcomes have `listed: false` and still contribute to the branch gate.
+### How it works
 
-The [Blood CLI](main.blood) manages the run, [reads the probe map](map.blood), [aggregates hits and emits XML](coverage.blood). A [C# adapter](adapter/Program.cs) compiled with Native AOT uses [Mono.Cecil](https://github.com/jbevain/cecil) to rewrite IL. Each probe stores a single byte in a shared memory-mapped file. In the default mode, a line and several branch destinations at the same IL instruction can share one store. The [probe map](adapter/ProbeMap.cs) keeps each reported outcome separate. Parallel processes write the same value, so there is no per-hit lock or shutdown merge.
+The [Blood CLI](main.blood) manages the run, [reads the probe map](map.blood) and [turns hits into reports](coverage.blood). The [native C# helper](adapter/Program.cs) uses [Mono.Cecil](https://github.com/jbevain/cecil) to rewrite IL. Each probe writes a byte in a shared memory-mapped file. Repeated hits are idempotent. Separate processes running the staged DLLs contribute to the same report.
 
 ### Limits
 
-This version targets C# on .NET 8. It reports binary hits and groups Cobertura classes by source document. It omits method coverage and execution frequency. The comparison above covers the listed builds. Other compiler versions, languages, generated code and exclusion patterns can change results. Check your own gates before switching.
-
-Strong-named inputs work on .NET 8 CoreCLR. Droplet keeps the assembly identity and clears the signature flag only in the temporary copy. It does not re-sign instrumented assemblies. Tests that validate signatures or depend on the original assembly location may need adjustment.
-
-Use a dedicated build directory. Droplet copies the directory tree, rejects symlinks, and needs writable temporary storage and Linux `/proc`. ReadyToRun, Native AOT, single-file and mixed-mode targets are outside the supported scope. Run only trusted builds and commands.
+- Linux x64 with glibc, writable temporary storage and `/proc`. Use a dedicated build directory. Droplet copies the directory tree and rejects symlinks. Run only trusted builds and commands.
+- C# on .NET 8 and 10 with matching portable or embedded portable PDBs. ReadyToRun, Native AOT, single-file and mixed-mode **test targets** are outside the supported scope.
+- Reports record hit or miss and group Cobertura classes by source document. Droplet omits method coverage and execution frequency. The parity checks cover the listed builds. Other compilers, generated code and filters can change results.
+- Strong-named inputs retain their identity on CoreCLR. Droplet clears the signature flag only in the temporary copy. Tests that validate signatures or depend on the original assembly location may need adjustment.
 
 ## Build from source
 
-Install the [.NET SDK 8.0.428](https://dotnet.microsoft.com/download/dotnet/8.0), Clang 16+ with LLD, the zlib development headers (`zlib1g-dev` on Ubuntu) and [Blood](https://blood-lang.org). The [package manifest](package.blood) pins [Blood 0.0.28](https://github.com/anomalyco/blood/releases/tag/v0.0.28). [CI](.github/workflows/ci.yml) reads this pin and verifies the Linux archive against the published SHA-256 digest.
+Install the [.NET SDK 10.0.405](https://dotnet.microsoft.com/download/dotnet/10.0), Clang 16+ with LLD, the zlib development headers (`zlib1g-dev` on Ubuntu) and [Blood](https://blood-lang.org). The [package manifest](package.blood) pins [Blood 0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29). [CI](.github/workflows/ci.yml) verifies the compiler archive and builds for a generic x86-64 CPU.
 
 ```bash
-blood toolchain install 0.0.28
+blood toolchain install 0.0.29
 git clone https://github.com/Hubert-Rybak/droplet.git
 cd droplet
 blood --version
@@ -212,14 +202,7 @@ export PATH="$PWD/dist:$PATH"
 droplet --help
 ```
 
-Only the build needs Blood and Clang. The SDK pin matches the locked Native AOT toolchain. See the [build notes](CONTRIBUTING.md#native-adapter) for the Mono.Cecil linker warning. To [contribute](CONTRIBUTING.md), run the checks below with Python 3.10+ and include a small reproducer for coverage changes.
-
-```bash
-blood check
-blood lint
-blood test
-python3 tests/integration.py
-```
+Blood and Clang are build dependencies. The distributed helper is self-contained. See the [build notes](CONTRIBUTING.md#native-adapter) for the Mono.Cecil linker warning and [contributor checks](CONTRIBUTING.md) to compare both target runtimes.
 
 ## License
 

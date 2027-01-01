@@ -16,6 +16,7 @@ priv struct Probe {
     path: u64 = 0,
     ordinal: u64 = 0,
     listed: bool = true,
+    reachable: bool = true,
 }
 
 priv struct Manifest {
@@ -131,8 +132,12 @@ priv fn emit_file(mut xml: str, doc: Document, rows: Map<u64, Counts>, mut gaps:
         }
     }
     let path = escape(doc.path)
+    // ReportGenerator treats a slash as a nested type separator. Use the
+    // qualified document name for class identity and filtering, preserving
+    // the real path separately so files with the same basename stay distinct.
+    let name = path.replace("/", ".").replace("\\", ".")
     let attrs = rates(c)
-    xml.push("        <class name=\"$path\" filename=\"$path\" $attrs>\n          <methods/>\n          <lines>\n")
+    xml.push("        <class name=\"$name\" filename=\"$path\" $attrs>\n          <methods/>\n          <lines>\n")
     xml.push(lines)
     xml.push("          </lines>\n        </class>\n")
     c
@@ -163,6 +168,7 @@ priv fn summarize(data: Manifest, hits: Vec<u8>, show: bool = false) -> Report f
         if p.file >= tables.len() || p.start == 0 || p.end < p.start || p.end > 16777215 || hits[i] > 1 {
             fail Problem { message: "invalid probe $i" }
         }
+        if p.edge && !p.reachable { continue }
         let bit = hits[i].to_u64()
         for n in p.start..=p.end {
             let row = tables[p.file].lookup(n) ?? Counts {}
@@ -191,17 +197,22 @@ priv fn summarize(data: Manifest, hits: Vec<u8>, show: bool = false) -> Report f
         let group = Counts {}
         let body = ""
         while i < tables.len() && data.files[i].module == module {
-            let c = emit_file(mut body, data.files[i], tables[i], mut gaps, show)
-            merge(mut group, c)
+            if !data.files[i].path.is_empty() {
+                let c = emit_file(mut body, data.files[i], tables[i], mut gaps, show)
+                merge(mut group, c)
+            }
             i += 1
         }
         merge(mut total, group)
+        // Cobertura identifies packages by assembly name. The diagnostic
+        // branch JSON retains the DLL filename so callers can find the IL.
+        if module.ends_with(".dll") { module = module[0..module.len() - 4].clone() }
         classes.push("    <package name=\"${escape(module)}\" ${rates(group)}>\n      <classes>\n")
         classes.push(body)
         classes.push("      </classes>\n    </package>\n")
     }
     let xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-    xml.push("<coverage version=\"droplet-0.3.0\" timestamp=\"0\" ${rates(total)}")
+    xml.push("<coverage version=\"droplet-0.4.0\" timestamp=\"0\" ${rates(total)}")
     xml.push(" lines-covered=\"${total.covered}\" lines-valid=\"${total.lines}\"")
     xml.push(" branches-covered=\"${total.taken}\" branches-valid=\"${total.edges}\">\n")
     xml.push("  <sources><source>.</source></sources>\n  <packages>\n")
@@ -260,6 +271,7 @@ priv struct BranchHit {
     path: u64,
     hit: bool,
     listed: bool,
+    reachable: bool,
 }
 
 priv fn branch_json(data: Manifest, hits: Vec<u8>) -> str {
@@ -270,7 +282,7 @@ priv fn branch_json(data: Manifest, hits: Vec<u8>) -> str {
         rows.push(BranchHit {
             module: data.files[p.file].module.clone(), file: data.files[p.file].path.clone(),
             line: p.start, ordinal: p.ordinal, offset: p.offset, target: p.target,
-            path: p.path, hit: hits[i] == 1, listed: p.listed,
+            path: p.path, hit: hits[i] == 1, listed: p.listed && p.reachable, reachable: p.reachable,
         })
     }
     std.json.encode(rows)
@@ -306,4 +318,50 @@ test "branches owned by another method still count in the gate and JSON" {
     assert !passes(report.total, 100, 51)
     assert report.missing.contains("3 (1/2 taken)")
     assert branch_json(data, [1, 0, 1]).contains("\"listed\":false")
+}
+
+test "qualified class names retain the full path for report merging" {
+    let data = Manifest {
+        files: [
+            Document { module: "A", path: "src/One/Entry.cs" },
+            Document { module: "A", path: "src/Two/Entry.cs" },
+        ],
+        probes: [
+            Probe { file: 0, start: 5, end: 5, edge: false },
+            Probe { file: 1, start: 5, end: 5, edge: false },
+        ],
+    }
+    let report = summarize(data, [1, 0])?
+    assert report.xml.contains("name=\"src.One.Entry.cs\" filename=\"src/One/Entry.cs\"")
+    assert report.xml.contains("name=\"src.Two.Entry.cs\" filename=\"src/Two/Entry.cs\"")
+    assert report.total.covered == 1 && report.total.lines == 2
+}
+
+test "unreachable outcomes are diagnostic only" {
+    let data = Manifest {
+        files: [Document { module: "A", path: "A.cs" }],
+        probes: [
+            Probe { file: 0, start: 5, end: 5, edge: false },
+            Probe { file: 0, start: 5, end: 5, edge: true, reachable: false },
+        ],
+    }
+    let report = summarize(data, [1, 0])?
+    assert report.total.covered == 1 && report.total.edges == 0
+    assert passes(report.total, 100, 100)
+    assert branch_json(data, [1, 0]).contains("\"reachable\":false")
+}
+
+test "empty packages do not add source files or change the totals" {
+    let data = Manifest {
+        files: [
+            Document { module: "Blank.dll", path: "" },
+            Document { module: "Lib.dll", path: "A.cs" },
+        ],
+        probes: [Probe { file: 1, start: 5, end: 5, edge: false }],
+    }
+    let report = summarize(data, [1])?
+    assert report.xml.contains("<package name=\"Blank\" line-rate=\"1\"")
+    assert report.xml.contains("<package name=\"Lib\"")
+    assert !report.xml.contains("filename=\"\"")
+    assert report.total.covered == 1 && report.total.lines == 1
 }

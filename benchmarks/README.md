@@ -1,51 +1,40 @@
-# Timing the complete CLI
+# Droplet benchmarks
 
-See [five open-source .NET suites](real) for the Droplet 0.3.0 comparison, per-line and per-branch checks, and reproduction commands.
+[Five open-source test suites](real/README.md) measure the full cost of coverage on .NET 10 and .NET 8. The small workloads below isolate startup, a hot method, a large symbol map and the VSTest host.
 
-## Droplet 0.3.0 fixtures
+## Small .NET 10 workloads
 
-[Raw samples](results.csv) · [Harness](run.py) · [Summary](summary.py)
-
-These are elapsed times on a shared Linux x64 worker with an AMD EPYC 9V74, a four-CPU quota and 16 GiB of RAM. The build used Blood 0.0.28 with a generic CPU target, .NET SDK 8.0.428, runtime 8.0.34 and Coverlet Console 6.0.4. The measured Droplet revision was [7a3c846](https://github.com/Hubert-Rybak/droplet/tree/7a3c846918551c10a094ebf9c7fb1b28c86b48c7).
-
-## Median wall time
+Median wall time over 12 timed runs per command. Lower is faster.
 
 | Workload | Plain | Droplet | Coverlet | Time saved vs Coverlet |
 | --- | ---: | ---: | ---: | ---: |
-| startup | 75.9 ms | 144.4 ms | 897.3 ms | 83.9% |
-| 20M calls | 93.7 ms | 136.8 ms | 983.2 ms | 86.1% |
-| 1000 methods | 91.4 ms | 202.4 ms | 1,217.3 ms | 83.4% |
-| xUnit | 2,197.7 ms | 2,335.1 ms | 2,934.8 ms | 20.4% |
+| startup | 72.0 ms | 154.9 ms | 1,280.0 ms | 87.9% |
+| 20M calls | 130.3 ms | 187.6 ms | 1,526.1 ms | 87.7% |
+| 1000 methods | 82.1 ms | 200.7 ms | 1,615.2 ms | 87.6% |
+| xUnit | 2,727.5 ms | 3,201.0 ms | 4,363.3 ms | 26.6% |
 
-Each workload starts a fresh process. The timer starts before launch and stops after exit, so the numbers include process startup, any staging, instrumentation, the target itself, report writing and cleanup. Restore, build and the harness's report checks are outside the timer. Plain runs use the same target without coverage. Both collectors select the same library and write Cobertura XML. Coverlet uses `--single-hit` for binary hit status. The harness runs on disposable build outputs because Coverlet instruments in place.
+[Raw samples](results.csv) · [Runner](run.py) · [Recalculate the table](summary.py)
 
-One warm-up per tool precedes 12 recorded rounds. The starting tool rotates each round. The last column is 1 − (Droplet median / Coverlet median). No samples were trimmed. Reported times are medians of total duration, without subtracting the plain run.
+- **startup** runs a console application that calls [`Quote.Price`](../tests/Ledger/Quote.cs) once and checks its return value.
+- **20M calls** uses the [same driver](../tests/Runner/Program.cs) with an additional 20 million calls and verifies their sum.
+- **1000 methods** generates a library with a distinct conditional in each method. The driver takes one of the two outcomes in all 1,000 methods.
+- **xUnit** runs the prebuilt [test suite](../tests/Suite) through `dotnet vstest` and collects coverage for `Ledger.dll`.
 
-## What ran
+Plain runs the same command without coverage. Droplet 0.4.0 and Coverlet Console 10.1.1 each measure one assembly and write a Cobertura report. Coverlet uses `--single-hit`. The two tools must agree on every line’s hit state, line-level branch counts and expected totals, including **2,000/3,000 lines and 1,000/2,000 branches** in the generated library. A disagreement or a failing command stops the benchmark.
 
-| Workload | Target | Expected lines | Expected branches |
-| --- | --- | ---: | ---: |
-| startup | One successful price calculation | 2/4 | 1/2 |
-| 20M calls | Same target with 20 million additional calls and a checked sum | 2/4 | 1/2 |
-| 1000 methods | Generated library with a conditional in each method, all invoked once | 2,000/3,000 | 1,000/2,000 |
-| xUnit | Two xUnit facts via `dotnet vstest` | 2/4 | 1/2 |
+Each workload has one untimed warm-up per tool. The order rotates after each round, giving all three tools four turns in every position. Each observation starts a fresh process. The timer includes startup, instrumentation, the child process, report writing and cleanup. Restore, compilation and the harness’s XML checks happen outside the timer.
 
-A nonzero process status or any discrepancy in the XML totals, line hits, condition counts or rates stops the run. The [integration tests](../tests/integration.py) separately assert individual branch outcomes and test exit behavior.
-
-On xUnit, Droplet times ranged from 1.79 to 2.99 seconds and Coverlet times from 2.42 to 3.40 seconds. Compare tools within each row. These fixtures do not predict the speedup for a large test suite, a different SDK or a different runner.
-
-The [original 0.1.0 measurements](https://github.com/Hubert-Rybak/droplet/tree/27f178b21a21b6dfdebe7246d283abf36f44e1f8/benchmarks) remain available for the figures in the demo. The current xUnit fixture has an extra fact, and Coverlet used its default hit counting in the original run.
+The measurements used the same Linux x64 host as the [upstream comparisons](real/README.md#how-the-runs-work), Blood 0.0.29, .NET SDK 10.0.405 and runtime 10.0.16. Scheduling noise can dominate a short process. Use the larger suites to estimate CI costs.
 
 ## Reproduce
 
-From the repository root with the [build prerequisites](../README.md#build-from-source) and Python 3.10+ installed, run the following.
+From the repository root, [build Droplet](../README.md#build-from-source) and install Python 3.10+.
 
 ```bash
-./build.sh
-tools=$(mktemp -d)
-dotnet tool install --tool-path "$tools" coverlet.console --version 6.0.4
-PATH="$tools:$PATH" python3 benchmarks/run.py --rounds 12 > /tmp/droplet.csv
-python3 benchmarks/summary.py < /tmp/droplet.csv
+work=$(mktemp -d)
+dotnet tool install --tool-path "$work/tools" coverlet.console --version 10.1.1 --framework net10.0
+PATH="$work/tools:$PATH" python3 benchmarks/run.py --rounds 12 > "$work/results.csv"
+python3 benchmarks/summary.py < "$work/results.csv"
 ```
 
-Set `DOTNET_ROOT` to your SDK directory if the Coverlet app host cannot locate the runtime. The harness writes CSV to standard output and progress to standard error. Use `--rounds 1` for a smoke test.
+To print the published table without executing .NET code, run `python3 benchmarks/summary.py < benchmarks/results.csv`.

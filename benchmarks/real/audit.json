@@ -1,58 +1,16 @@
 {
   "versions": {
-    "dotnet_sdk": "8.0.428",
+    "framework": "net10.0",
+    "dotnet_sdk": "10.0.405",
     "dotnet_runtimes": [
-      "8.0.34"
+      "10.0.16"
     ],
-    "droplet": "droplet 0.3.0",
-    "coverlet": "6.0.4.1+90b21079d4",
-    "previous": "droplet 0.2.0"
+    "droplet": "droplet 0.4.0",
+    "coverlet": "10.1.1.1+a84a5a9ab1"
   },
   "rounds": 24,
   "order": "balanced",
   "projects": {
-    "AutoMapper": {
-      "files": 72,
-      "lines": [
-        3600,
-        3811
-      ],
-      "branches": [
-        2049,
-        2234
-      ],
-      "lines_sha256": "dafad0ee3b975e355afb43e5552fb28f9d78c43be54dd8bcffea03120a77dca5",
-      "branches_sha256": "7f4c4e169e64bb9fff494e859284d63a013b72d5aacb18c84815ab656e315543",
-      "xml_outcomes": 2218,
-      "xml_conditions_sha256": "8e34fec0445f643aac1bbbb436d32cf08a62454366cced1319ad682c987196b2",
-      "passed": 1177,
-      "skipped": 0,
-      "test_cases_sha256": "05dfa59c5553206ea6a1f057c4a0ac121a99b53b2c4ed343a996528b35333368",
-      "commit": "f13753466880413af7e4b2f642240ee06514544a",
-      "test_dll_sha256": "bd1319bb5795e4852233c22003aa8936c4d6c18a3262618e64f5e662ba8b69ea",
-      "module_dll_sha256": "87eee45bb80d861b386daa60691185321c7a7a45e35dc0fd31e3c8172a8d07f7"
-    },
-    "MediatR": {
-      "files": 18,
-      "lines": [
-        560,
-        623
-      ],
-      "branches": [
-        274,
-        364
-      ],
-      "lines_sha256": "83849ee9468f32a3ea0d6824a3ab3f2c28c957c00f1059419c5af2e45a7fd343",
-      "branches_sha256": "15fdf316a41d31e6e244a804b67b210bab06d62f713f122da12a03ef89413324",
-      "xml_outcomes": 364,
-      "xml_conditions_sha256": "e7e40995774a8b346aa908a2c8bb3a84b2c77247e1cddb721f935b146349c6b1",
-      "passed": 155,
-      "skipped": 2,
-      "test_cases_sha256": "517142ba00532be7ad056882302a2897311158fc4326b5bf7475f4dc1d808c4e",
-      "commit": "fb309026775ef953a64fb5339d074426c1ad2c37",
-      "test_dll_sha256": "a5b250199cc84b216cfb7d129acabc573ab26249f51558b76f365d7434a29800",
-      "module_dll_sha256": "acb884b50a4625f754bab26aaa24b50df92a4e4ace51db83dc485d81aee85492"
-    },
     "GuardClauses": {
       "files": 13,
       "lines": [
@@ -60,19 +18,20 @@
         408
       ],
       "branches": [
-        230,
+        214,
         246
       ],
       "lines_sha256": "58f44009c5d927dda7d3101fd0590311ff586109a6d9aca45841daa2eff66c43",
-      "branches_sha256": "26a85d736cf5eacd63ffc0288c0e45f9ea843e94b7ab17a7f45850c572a5fcc5",
+      "branches_sha256": "85906dd94be0107ad37f1ea2ef9d3bb36bd3154fb53c7a23b1b0114357951865",
+      "unreachable": 0,
       "xml_outcomes": 246,
-      "xml_conditions_sha256": "ec3072228b5e0ed00101ef39ef2273ae0cbb9c8dd3689ac55d43a24fd7c67bf1",
+      "xml_conditions_sha256": "0d59f362f69f6222e86d2a37fe03b6b134e45514f9b3f7a2dcfb7258caa6c519",
       "passed": 957,
       "skipped": 0,
       "test_cases_sha256": "e4b5876ab609030d3d01eacd493caaed4d5d82facc22e1564bd59dae9a531cd5",
       "commit": "ad43aa02babf3bc8aee8efc2258f5ad3571c8ec5",
-      "test_dll_sha256": "388053987b2eb390bc1558eb1006d37702c775c42f222fc652770d3b1f3f8e63",
-      "module_dll_sha256": "613514d1c9cd58d6cba543122f6a414be4ea74478adcfea1adbdc767ef26a084"
+      "test_dll_sha256": "d493d4e66fc90d3fd4e37219768fe8809f7ec8754d893043b63f188510b7cf45",
+      "module_dll_sha256": "0e64d9c0f70584fe09e54123c46000f14caccf2e395fef17eff4c8c9e625bc56"
     },
     "FluentValidation": {
       "files": 122,
@@ -81,40 +40,86 @@
         4062
       ],
       "branches": [
-        5504,
-        7705
+        3779,
+        4547
       ],
       "lines_sha256": "110161925b7200bd984f6bc3acf27e9a33fb767ff33e986d7af839693449aed4",
-      "branches_sha256": "d2777f5f594152a605b4502c9da9a1b02de898cf03dfdec4114e63f534fb49f4",
-      "xml_outcomes": 7693,
-      "xml_conditions_sha256": "6d2bfe4d0fa3c97976794f05d045d2cbe545a06988d2c48c3935eae487be0d4d",
+      "branches_sha256": "00ded5aa94b4d45ac04b6eaca00545d8751b4811c601b6fa874e6ae72d87ba07",
+      "unreachable": 0,
+      "xml_outcomes": 4535,
+      "xml_conditions_sha256": "0094a353a168262e24b0d78133f8331c6f30716b68d80c62ca9768153f6730dc",
       "passed": 927,
       "skipped": 1,
       "test_cases_sha256": "f68bd70092e330fe90fefca8c62e2df274f96a3de43608500569d044029678b8",
       "commit": "c8c6400fa2f467d65669b78804613d44066c1c33",
-      "test_dll_sha256": "478763522b04a5d7d5eb19fae9023b260f1a2bc3369395cd77c95e6a2230b918",
-      "module_dll_sha256": "0f72a2a70d4058c6cf72c50d9c4777dd5f91901231e500bc26ac3af0d9b9ea1e"
+      "test_dll_sha256": "055381b0c18c0a0c99e17c1890a7a10e6ea58281c9598db89233655e38d5b745",
+      "module_dll_sha256": "95114a411c5dde462ea025acfc82db06b3b1821cd96fae36761bdeee38c0d34c"
     },
     "MoreLINQ": {
-      "files": 120,
+      "files": 121,
       "lines": [
-        2472,
-        3286
+        2511,
+        3348
       ],
       "branches": [
-        2334,
-        2838
+        2025,
+        2445
       ],
-      "lines_sha256": "1b865c8dddfbbbb364da156a2a4b77325034d24f897cb32fc7aaf9034f2a47b6",
-      "branches_sha256": "539e387b65ed8b559f0cd229c3cb3835ce9437799d18934153da173ecf886e35",
-      "xml_outcomes": 2809,
-      "xml_conditions_sha256": "54a4e3b3fc9b10f4848ae9ddf2ccaab854146249b4007f9fdde9b5abd52e3e74",
-      "passed": 2364,
+      "lines_sha256": "870dca483f71522d125f4124d9276db9a8589bb3b2a828fbf52b399735a633c0",
+      "branches_sha256": "6bf279781a985fdce03789ec2164a331b1888b517b0053ace85a4a63499eea84",
+      "unreachable": 0,
+      "xml_outcomes": 2437,
+      "xml_conditions_sha256": "30bd94203f3d7aa2dca51ea5dd44be0643d302cb65c90c8d6c47e976f1c94e66",
+      "passed": 2385,
       "skipped": 2,
-      "test_cases_sha256": "9da750335850628d772f80f76e77e8eaf47bde48dbba47c3a3590efbb09be679",
-      "commit": "9e8073d8b502fbc91697d3cdb25b97a23d71a6c4",
-      "test_dll_sha256": "5808af335ae4dcc9639834518b48ccfff3bb7dacb911fdc7a163961b112ca8bf",
-      "module_dll_sha256": "14c69d435f692d202a9edd06bccb4c66ed4b6aa227ee945ca59c094d32cbff41"
+      "test_cases_sha256": "765ce6b352d95c332398611d3572c14f5b14039d016479fd2d570ae00b69107c",
+      "commit": "d217ab1e8eac68247650c27e977b767dd66bcab0",
+      "test_dll_sha256": "d1cc4322c2c43386018b3fc3b5d5a2efab020ad16195a4323faa42ce6b2c66da",
+      "module_dll_sha256": "a21e577ccbec6296e67daa77820109599ea5bf7ead2f60eaaad6dd5e81d6ba9d"
+    },
+    "AutoMapper": {
+      "files": 72,
+      "lines": [
+        3600,
+        3811
+      ],
+      "branches": [
+        1984,
+        2204
+      ],
+      "lines_sha256": "dafad0ee3b975e355afb43e5552fb28f9d78c43be54dd8bcffea03120a77dca5",
+      "branches_sha256": "240ae8d172d51ff1468fc3c91b586d2f6200ae5c1e0942731f1c9a891b791dc5",
+      "unreachable": 0,
+      "xml_outcomes": 2188,
+      "xml_conditions_sha256": "aa5090892e7fecef6982c7345b61232837428e12e9ba0f620ba9ffdb4a77e179",
+      "passed": 1177,
+      "skipped": 0,
+      "test_cases_sha256": "05dfa59c5553206ea6a1f057c4a0ac121a99b53b2c4ed343a996528b35333368",
+      "commit": "f13753466880413af7e4b2f642240ee06514544a",
+      "test_dll_sha256": "3d0d27d0a6e43d893b37d9a1d1bb63492964ad45e5b9e433de8deeeeb1bbd5a1",
+      "module_dll_sha256": "c544f2d2adfee81cc0342b31b3a79460b6cab85f79967e6d69b5b796863cd0a9"
+    },
+    "MediatR": {
+      "files": 18,
+      "lines": [
+        560,
+        623
+      ],
+      "branches": [
+        242,
+        328
+      ],
+      "lines_sha256": "83849ee9468f32a3ea0d6824a3ab3f2c28c957c00f1059419c5af2e45a7fd343",
+      "branches_sha256": "beb47e3a6f3dc0173b85c0019bd7545d540066e64cdfebb224cf432eae40db3a",
+      "unreachable": 0,
+      "xml_outcomes": 328,
+      "xml_conditions_sha256": "7080e13c4c1106f095a7bebddb634e25b7a920226f7d1e213b6dbcf6d839f9a0",
+      "passed": 155,
+      "skipped": 2,
+      "test_cases_sha256": "517142ba00532be7ad056882302a2897311158fc4326b5bf7475f4dc1d808c4e",
+      "commit": "fb309026775ef953a64fb5339d074426c1ad2c37",
+      "test_dll_sha256": "f94a36c2d9fe660de14032ceafbc4d2876cf4901859ee89667a840594e0b8c79",
+      "module_dll_sha256": "0d89a83ed4f7dadb593e038fe6406dd6102ee3745ed3fe84fe9b6a3e4dda8f18"
     }
   }
 }
