@@ -2,5 +2,5 @@ Package {
     name: "droplet"
     version: "0.4.0"
     entry: "droplet.main"
-    toolchain: "0.0.29"
+    toolchain: "0.0.30"
 }

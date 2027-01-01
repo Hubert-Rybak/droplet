@@ -122,6 +122,8 @@ This tests hit or miss. Droplet reports classes by source document and does not 
 
 On a few suites, the Droplet median fell slightly below plain VSTest. The timings overlap. Treat those differences as run-to-run variation when estimating the cost of coverage.
 
+The [compiler pin](../../package.blood) moved to Blood 0.0.30 after timing. On the benchmark host it produced a byte-identical `droplet` executable. The native .NET helper also had identical machine code. Its build identifiers and debug checksum changed.
+
 ### Builds and runner settings
 
 The [manifest](projects.json) pins every revision. Builds use Release mode. The .NET 10 build sets both target framework properties to `net10.0`, disables analyzers and allows warnings in these upstream projects. No product or test source is patched.

@@ -24,7 +24,7 @@ Plain runs the same command without coverage. Droplet 0.4.0 and Coverlet Console
 
 Each workload has one untimed warm-up per tool. The order rotates after each round, giving all three tools four turns in every position. Each observation starts a fresh process. The timer includes startup, instrumentation, the child process, report writing and cleanup. Restore, compilation and the harness’s XML checks happen outside the timer.
 
-The measurements used the same Linux x64 host as the [upstream comparisons](real/README.md#how-the-runs-work), Blood 0.0.29, .NET SDK 10.0.405 and runtime 10.0.16. Scheduling noise can dominate a short process. Use the larger suites to estimate CI costs.
+The measurements used the same Linux x64 host as the [upstream comparisons](real/README.md#how-the-runs-work), Blood 0.0.29, .NET SDK 10.0.405 and runtime 10.0.16. Rebuilding with Blood 0.0.30 produced the same CLI bytes on this host. Scheduling noise can dominate a short process. Use the larger suites to estimate CI costs.
 
 ## Reproduce
 

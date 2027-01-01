@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://github.com/Hubert-Rybak/droplet/actions/workflows/ci.yml"><img src="https://github.com/Hubert-Rybak/droplet/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
   <a href="#coverlet-compatibility"><img src="https://img.shields.io/badge/.NET-8%20%7C%2010-512bd4" alt=".NET 8 and 10"></a>
-  <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/Blood-0.0.29-dc233e" alt="Blood 0.0.29"></a>
+  <a href="https://blood-lang.org"><img src="https://img.shields.io/badge/Blood-0.0.30-dc233e" alt="Blood 0.0.30"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-555" alt="MIT license"></a>
 </p>
 
@@ -190,10 +190,10 @@ The [Blood CLI](main.blood) manages the run, [reads the probe map](map.blood) an
 
 ## Build from source
 
-Install the [.NET SDK 10.0.405](https://dotnet.microsoft.com/download/dotnet/10.0), Clang 16+ with LLD, the zlib development headers (`zlib1g-dev` on Ubuntu) and [Blood](https://blood-lang.org). The [package manifest](package.blood) pins [Blood 0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29). [CI](.github/workflows/ci.yml) verifies the compiler archive and builds for a generic x86-64 CPU.
+Install the [.NET SDK 10.0.405](https://dotnet.microsoft.com/download/dotnet/10.0), Clang 16+ with LLD, the zlib development headers (`zlib1g-dev` on Ubuntu) and [Blood](https://blood-lang.org). The [package manifest](package.blood) pins [Blood 0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30). [CI](.github/workflows/ci.yml) verifies the compiler archive and builds for a generic x86-64 CPU.
 
 ```bash
-blood toolchain install 0.0.29
+blood toolchain install 0.0.30
 git clone https://github.com/Hubert-Rybak/droplet.git
 cd droplet
 blood --version
