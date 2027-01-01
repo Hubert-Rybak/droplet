@@ -78,7 +78,7 @@ After building your tests, add a coverage step and keep the report even when a t
       --min-line 85 --min-branch 75 --show-missing \
       --output artifacts/coverage.cobertura.xml
 
-- uses: actions/upload-artifact@v4
+- uses: actions/upload-artifact@v7
   if: always()
   with:
     name: coverage
